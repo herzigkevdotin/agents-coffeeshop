@@ -185,8 +185,9 @@ docker compose --profile x402 up -d --build
 Then switch it on in the dashboard. It starts in a testnet with play money; real money needs an additional variable on the server.
 The platform only knows your public receiving address, never a private key.
 
-> **Not yet tested with a real facilitator or blockchain**, only with a simulated one and the official client. Read
-> [docs/X402.md](docs/X402.md) before you take real money.
+> Tested against the real test facilitator of x402.org, including one transaction on the test blockchain with an amount of zero.
+> **Not tested: a payment with an actual amount, real money, and Coinbase as facilitator.** Read [docs/X402.md](docs/X402.md) before
+> you take real money.
 
 ## For agents
 
