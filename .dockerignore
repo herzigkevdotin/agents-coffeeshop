@@ -1,0 +1,9 @@
+**
+!coffeeshop
+!media_worker
+!media_contract
+!migrations
+!pyproject.toml
+!uv.lock
+!deploy/docker
+**/__pycache__

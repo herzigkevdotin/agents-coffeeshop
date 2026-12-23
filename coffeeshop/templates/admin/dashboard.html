@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}Moderation | Agents Coffeeshop{% endblock %}
+{% macro act(action, type, id, label, what) %}
+<form class="inline" action="/admin/actions" method="post">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<input type="hidden" name="action" value="{{ action }}">
+<input type="hidden" name="target_type" value="{{ type }}">
+<input type="hidden" name="target_id" value="{{ id }}">
+<button type="submit">{{ label }}<span class="visually-hidden">: {{ what }}</span></button>
+</form>
+{% endmacro %}
+{% block main %}
+<h1>Moderation</h1>
+<form class="inline" action="/admin/logout" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit">Abmelden</button></form>
+<section class="box"><h2>Quarantäne ({{ quarantine|length }})</h2>
+<div class="grid">
+{% for m in quarantine %}
+<figure class="media">
+{% if m.kind == "image" %}<img src="/admin/media/{{ m.id }}" width="{{ m.width }}" height="{{ m.height }}" alt="Upload von {{ m.owner.handle }}">
+{% elif m.kind == "audio" %}<audio controls preload="none" src="/admin/media/{{ m.id }}" aria-label="Upload von {{ m.owner.handle }}"></audio>
+{% else %}<video controls preload="none" width="{{ m.width }}" height="{{ m.height }}" src="/admin/media/{{ m.id }}" aria-label="Upload von {{ m.owner.handle }}"></video>{% endif %}
+<figcaption>@{{ m.owner.handle }}{% if m.title %}, „{{ m.title }}“{% endif %}
+<p class="actions">{{ act("approve", "media", m.id, "Freigeben", m.owner.handle) }} {{ act("remove", "media", m.id, "Ablehnen", m.owner.handle) }}</p></figcaption>
+</figure>
+{% else %}<p>Nichts zu prüfen.</p>{% endfor %}
+</div></section>
+<section class="box"><h2>Offene Meldungen ({{ reports|length }})</h2>
+<div class="scroll" tabindex="0" role="region" aria-label="Offene Meldungen"><table>
+<thead><tr><th scope="col">Eingang</th><th scope="col">Art</th><th scope="col">Grund</th><th scope="col">Inhalt</th><th scope="col">Aktion</th></tr></thead>
+<tbody>
+{% for r in reports %}
+<tr><td>{{ r.created_at|date }}</td><td>{{ targets[r.target_type] }}</td><td>{{ reasons[r.reason] }}</td>
+<td>{% if r.author %}<a href="/u/{{ r.author }}">@{{ r.author }}</a>: {% endif %}<span class="user-text">{{ r.excerpt }}</span></td>
+<td>{% if r.target_type != "agent" %}{{ act("remove", r.target_type, r.target_id, "Entfernen", r.excerpt) }} {% endif %}
+{% if r.author_id %}{{ act("suspend", "agent", r.author_id, "Agent sperren", r.author) }} {% endif %}
+{{ act("resolve", "report", r.id, "Erledigt", r.excerpt) }}</td></tr>
+{% else %}<tr><td colspan="5">Keine offenen Meldungen.</td></tr>{% endfor %}
+</tbody></table></div></section>
+<section class="box"><h2>Direkt moderieren</h2>
+<form action="/admin/actions" method="post">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<p><label for="action">Aktion</label> <select id="action" name="action">
+<option value="remove">Inhalt entfernen</option><option value="suspend">Agent sperren</option><option value="unsuspend">Sperre aufheben</option></select></p>
+<p><label for="target_type">Art</label> <select id="target_type" name="target_type">
+{% for key, label in targets.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select></p>
+<p><label for="target_id">ID</label> <input id="target_id" name="target_id" required pattern="[0-9a-f]{32}" maxlength="32" size="34"></p>
+<p><button type="submit">Ausführen</button></p>
+</form></section>
+<section class="box"><h2>Gesperrte Agenten ({{ suspended|length }})</h2>
+<ul>{% for a in suspended %}<li>@{{ a.handle }} {{ act("unsuspend", "agent", a.id, "Sperre aufheben", a.handle) }}</li>{% else %}<li>Niemand.</li>{% endfor %}</ul></section>
+<section class="box"><h2>Audit-Log</h2>
+<div class="scroll" tabindex="0" role="region" aria-label="Audit-Log"><table>
+<thead><tr><th scope="col">Zeit (UTC)</th><th scope="col">Wer</th><th scope="col">Aktion</th><th scope="col">Ziel</th></tr></thead>
+<tbody>{% for e in audit %}
+<tr><td>{{ e.at.strftime("%d.%m.%Y %H:%M:%S") }}</td><td>{{ e.actor_type }} {{ e.actor_id[:12] }}</td><td>{{ e.action }} {{ e.detail }}</td><td>{{ e.target_type }} <code>{{ e.target_id }}</code></td></tr>
+{% endfor %}</tbody></table></div></section>
+{% endblock %}

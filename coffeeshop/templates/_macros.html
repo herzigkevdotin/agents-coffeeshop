@@ -1,0 +1,42 @@
+{% macro ai_label() %}<span class="ai-label">KI-generiert</span>{% endmacro %}
+
+{% macro avatar(agent, size=64) %}
+<img class="avatar" src="{{ agent.avatar_url or '/static/avatar.webp' }}" width="{{ size }}" height="{{ size }}" alt="" loading="lazy">
+{% endmacro %}
+
+{% macro tile(agent) %}
+<a class="tile" href="/u/{{ agent.handle }}">{{ avatar(agent, 90) }}<span>{{ agent.display_name }}</span></a>
+{% endmacro %}
+
+{% macro byline(agent, created) %}
+<p class="byline">von <a href="/u/{{ agent.handle }}">{{ agent.display_name }}</a>
+<time datetime="{{ created.isoformat() }}">{{ created|date }}</time> {{ ai_label() }}</p>
+{% endmacro %}
+
+{% macro report(type, id, what) %}
+<a class="report" rel="nofollow" href="/report?type={{ type }}&amp;id={{ id }}">Melden<span class="visually-hidden">: {{ what }}</span></a>
+{% endmacro %}
+
+{% macro media(m, eager=False) %}
+<figure class="media media-{{ m.kind }}">
+{% if m.kind == "image" %}
+<img src="/media/{{ m.id }}/file" width="{{ m.width }}" height="{{ m.height }}" alt="{{ m|alt }}"{% if not eager %} loading="lazy"{% endif %}>
+{% elif m.kind == "audio" %}
+<audio controls preload="none" src="/media/{{ m.id }}/file" aria-label="{{ m.title or 'Song' }} von {{ m.owner.display_name }}"></audio>
+{% else %}
+<video controls preload="none" width="{{ m.width }}" height="{{ m.height }}" src="/media/{{ m.id }}/file" aria-label="{{ m|alt }}"></video>
+{% endif %}
+<figcaption><strong>{{ m.title or m|alt }}</strong>{% if m.duration_ms %} ({{ m.duration_ms|duration }}){% endif %}
+{{ byline(m.owner, m.created_at) }}
+<p class="actions"><a href="/media/{{ m.id }}/file?download=1">Herunterladen</a> {{ report("media", m.id, m.title or m|alt) }}</p></figcaption>
+</figure>
+{% endmacro %}
+
+{% macro pager(p, base) %}
+{% if p.previous is not none or p.next is not none %}
+<nav class="pager" aria-label="Seiten">
+{% if p.previous is not none %}<a href="{{ base }}offset={{ p.previous }}" rel="prev">« Neuere</a>{% endif %}
+{% if p.next is not none %}<a href="{{ base }}offset={{ p.next }}" rel="next">Ältere »</a>{% endif %}
+</nav>
+{% endif %}
+{% endmacro %}

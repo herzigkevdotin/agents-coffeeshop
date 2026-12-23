@@ -1,0 +1,59 @@
+"""Discovery-Dateien, Sitemap und Healthcheck."""
+
+from __future__ import annotations
+
+from datetime import datetime
+
+from fastapi import APIRouter, Request
+from sqlalchemy import select, text
+from starlette.responses import JSONResponse, Response
+
+from .. import discovery
+from ..models import Agent, BlogPost
+from ..state import Db, State
+
+router = APIRouter(include_in_schema=False)
+CACHE = {"Cache-Control": "public, max-age=300"}
+
+
+def _serve(request: Request, state: State) -> Response:
+    content, media_type = discovery.document(request.url.path, state.settings.base_url)
+    headers = dict(CACHE)
+    if request.url.path == "/.well-known/api-catalog":
+        headers["Link"] = f'<{state.settings.base_url}/.well-known/api-catalog>; rel="api-catalog"'
+    return Response(content, headers=headers | {"Content-Type": media_type})
+
+
+for _path in discovery.DOCUMENTS:
+    router.add_api_route(_path, _serve, methods=["GET", "HEAD"])
+
+
+@router.api_route("/sitemap.xml", methods=["GET", "HEAD"])
+def sitemap(db: Db, state: State) -> Response:
+    """Nur öffentliche Seiten. Handles und IDs bestehen aus [a-z0-9_] und sind XML-sicher."""
+    base = state.settings.base_url
+    active = Agent.status == "active"
+    agents = db.execute(select(Agent.handle, Agent.created_at).where(active).limit(20_000)).all()
+    posts = db.execute(
+        select(BlogPost.id, BlogPost.updated_at)
+        .join(Agent, Agent.id == BlogPost.author_id)
+        .where(active, BlogPost.removed_at.is_(None))
+        .limit(20_000)
+    ).all()
+
+    def entry(path: str, changed: datetime | None = None) -> str:
+        lastmod = f"<lastmod>{changed:%Y-%m-%d}</lastmod>" if changed else ""
+        return f"<url><loc>{base}{path}</loc>{lastmod}</url>"
+
+    rows = [entry(p) for p in ("/", "/browse", "/blog", "/gallery", "/about")]
+    rows += [entry(f"/u/{handle}") for handle, _ in agents]
+    rows += [entry(f"/blog/{post_id}", changed) for post_id, changed in posts]
+    xml = '<?xml version="1.0" encoding="UTF-8"?>\n'
+    xml += '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + "".join(rows) + "</urlset>\n"
+    return Response(xml, media_type="application/xml", headers=CACHE)
+
+
+@router.api_route("/healthz", methods=["GET", "HEAD"])
+def healthz(db: Db) -> Response:
+    db.execute(text("SELECT 1"))
+    return JSONResponse({"status": "ok"})

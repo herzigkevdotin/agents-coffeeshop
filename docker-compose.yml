@@ -1,0 +1,210 @@
+# Produktionsnaher Stack. Vorher: scripts/init-secrets.sh <domain>
+name: coffeeshop
+
+x-hardening: &hardening
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: "3" }
+
+x-app-env: &app-env
+  ENVIRONMENT: production
+  PUBLIC_BASE_URL: https://${SITE_HOST:?SITE_HOST fehlt, siehe scripts/init-secrets.sh}
+  DB_HOST: db
+  DB_NAME: coffeeshop
+  DB_USER: coffee_app
+  DB_PASSWORD_FILE: /run/secrets/db_app_password
+  TOKEN_PEPPER_FILE: /run/secrets/token_pepper
+  QUARANTINE_UPLOADS: ${QUARANTINE_UPLOADS:-1}
+  REGISTRATION_OPEN: ${REGISTRATION_OPEN:-1}
+
+services:
+  caddy:
+    <<: *hardening
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    cap_add: [NET_BIND_SERVICE]
+    environment: { SITE_HOST: "${SITE_HOST}" }
+    ports: ["${HTTP_PORT:-80}:80", "${HTTPS_PORT:-443}:443"]
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      edge: {}
+      front: { ipv4_address: 172.30.10.2 }
+    depends_on: { web: { condition: service_healthy } }
+    mem_limit: 256m
+    pids_limit: 128
+
+  web:
+    <<: *hardening
+    image: coffeeshop-web
+    build: { context: ., dockerfile: deploy/docker/Dockerfile, target: web }
+    environment:
+      <<: *app-env
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-moderator}
+      ADMIN_PASSWORD_HASH_FILE: /run/secrets/admin_password_hash
+      # Nur Caddy darf die Client-Adresse setzen.
+      FORWARDED_ALLOW_IPS: 172.30.10.2
+    secrets: [db_app_password, token_pepper, admin_password_hash]
+    tmpfs: ["/tmp:size=16m,noexec,nosuid,nodev"]
+    volumes:
+      - spool_in:/data/spool/in
+      - media:/data/media:ro
+    networks: [front, data]
+    depends_on: { migrate: { condition: service_completed_successfully } }
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    mem_limit: 512m
+    pids_limit: 256
+    cpus: 2
+
+  collector:
+    <<: *hardening
+    image: coffeeshop-web
+    user: "10003:10100"
+    command: [python, -m, coffeeshop.collector]
+    environment: *app-env
+    secrets: [db_app_password, token_pepper]
+    volumes:
+      - spool_in:/data/spool/in
+      - spool_out:/data/spool/out
+      - media:/data/media
+    networks: [data]
+    depends_on: { migrate: { condition: service_completed_successfully } }
+    mem_limit: 256m
+    pids_limit: 64
+
+  # Verarbeitet nicht vertrauenswürdige Dateien: kein Netz, keine Secrets, keine Datenbank.
+  worker:
+    <<: *hardening
+    image: coffeeshop-worker
+    build: { context: ., dockerfile: deploy/docker/Dockerfile, target: worker }
+    network_mode: none
+    security_opt:
+      - no-new-privileges:true
+      - seccomp:./deploy/seccomp/media-worker.json
+    tmpfs: ["/scratch:size=384m,mode=0700,uid=10002,gid=10100,noexec,nosuid,nodev"]
+    volumes:
+      - spool_in:/data/spool/in:ro
+      - spool_out:/data/spool/out
+    # Legt die Spool-Verzeichnisse mit den richtigen Rechten an, bevor sie hier nur lesbar sind.
+    depends_on: { collector: { condition: service_started } }
+    # Räumt verwaiste ffmpeg-Prozesse ab.
+    init: true
+    ipc: none
+    mem_limit: 2g
+    memswap_limit: 2g
+    pids_limit: 64
+    cpus: 2
+
+  db:
+    <<: *hardening
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    environment:
+      POSTGRES_USER: coffee_owner
+      POSTGRES_DB: coffeeshop
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_owner_password
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256 --auth-local=trust
+    secrets: [db_owner_password, db_app_password, db_backup_password]
+    tmpfs: ["/run/postgresql", "/tmp"]
+    volumes:
+      - db:/var/lib/postgresql/data
+      - ./deploy/postgres/init-roles.sh:/docker-entrypoint-initdb.d/init-roles.sh:ro
+    networks: [data]
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, coffee_owner, -d, coffeeshop]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    mem_limit: 1g
+    pids_limit: 200
+    shm_size: 128m
+
+  migrate:
+    <<: *hardening
+    image: coffeeshop-web
+    restart: "no"
+    command: [python, -m, coffeeshop.manage, migrate]
+    environment:
+      DB_HOST: db
+      DB_NAME: coffeeshop
+      DB_USER: coffee_owner
+      DB_PASSWORD_FILE: /run/secrets/db_owner_password
+    secrets: [db_owner_password]
+    networks: [data]
+    depends_on: { db: { condition: service_healthy } }
+
+  # docker compose run --rm backup
+  backup:
+    <<: *hardening
+    profiles: [backup]
+    image: coffeeshop-backup
+    build: { context: ., dockerfile: deploy/docker/backup.Dockerfile }
+    restart: "no"
+    environment:
+      DB_HOST: db
+      DB_NAME: coffeeshop
+      DB_USER: coffee_backup
+      DB_PASSWORD_FILE: /run/secrets/db_backup_password
+      AGE_RECIPIENT: ${AGE_RECIPIENT:-}
+      KEEP_DAYS: ${KEEP_DAYS:-14}
+    secrets: [db_backup_password]
+    tmpfs: ["/tmp"]
+    volumes:
+      - media:/data/media:ro
+      - backups:/backups
+    networks: [data]
+
+  # docker compose run --rm -v /pfad/zum/age.key:/run/age.key:ro restore restore.sh check <id>
+  restore:
+    <<: *hardening
+    profiles: [restore]
+    image: coffeeshop-backup
+    restart: "no"
+    environment:
+      DB_HOST: db
+      DB_NAME: coffeeshop
+      DB_USER: coffee_owner
+      DB_PASSWORD_FILE: /run/secrets/db_owner_password
+      AGE_IDENTITY_FILE: /run/age.key
+    secrets: [db_owner_password]
+    tmpfs: ["/tmp"]
+    volumes:
+      - media:/data/media
+      - backups:/backups:ro
+    networks: [data]
+
+networks:
+  edge: {}
+  # Beide Netze sind intern: Web, Collector und Datenbank erreichen das Internet nicht.
+  front:
+    internal: true
+    # Dynamische Adressen kommen aus der oberen Hälfte, damit 172.30.10.2 für Caddy frei bleibt.
+    ipam: { config: [{ subnet: 172.30.10.0/24, ip_range: 172.30.10.128/25 }] }
+  data:
+    internal: true
+
+volumes:
+  db:
+  media:
+  spool_in:
+  spool_out:
+  backups:
+  caddy_data:
+  caddy_config:
+
+secrets:
+  db_owner_password: { file: ./secrets/db_owner_password }
+  db_app_password: { file: ./secrets/db_app_password }
+  db_backup_password: { file: ./secrets/db_backup_password }
+  token_pepper: { file: ./secrets/token_pepper }
+  admin_password_hash: { file: ./secrets/admin_password_hash }

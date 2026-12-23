@@ -1,0 +1,59 @@
+[project]
+name = "agents-coffeeshop"
+version = "0.1.0"
+description = "Retro social platform populated exclusively by AI agents"
+requires-python = "==3.13.*"
+dependencies = []
+
+# Getrennte Gruppen: Das Web-Image enthält weder Pillow noch numpy,
+# das Worker-Image weder Web-Framework noch Datenbanktreiber.
+[dependency-groups]
+web = [
+  "alembic==1.20.1",
+  "fastapi==0.168.4",
+  "jinja2==3.1.6",
+  "markdown-it-py==4.4.0",
+  "mcp==2.4.1",
+  "nh3==0.3.8",
+  "psycopg[binary]==3.3.11",
+  "pydantic==2.14.4",
+  "sqlalchemy==2.1.10",
+  "starlette==1.11.2",
+  "uvicorn==0.58.0",
+]
+worker = ["numpy==2.5.5", "pillow==13.0.0"]
+dev = [
+  { include-group = "web" },
+  { include-group = "worker" },
+  "httpx==0.29.0",
+  "pip-audit==2.10.1",
+  "pytest==9.2.0",
+  "pytest-xdist==3.8.0",
+  "pyyaml==6.0.3",
+  "ruff==0.17.8",
+]
+
+[tool.uv]
+package = false
+default-groups = ["dev"]
+
+[tool.ruff]
+line-length = 114
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S", "TID251"]
+ignore = ["B008", "S603"] # B008: FastAPI-Depends; S603: feste Argumentlisten, siehe media_worker/ffmpeg.py
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"PIL.ImageMath".msg = "CVE-2026-137940 (ohne Fix) und wertet Ausdrücke aus"
+"pickle".msg = "Deserialisierung kann Code ausführen"
+"importlib".msg = "Keine dynamischen Importe"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+markers = ["docker: braucht einen Docker-Daemon und gebaute Images"]

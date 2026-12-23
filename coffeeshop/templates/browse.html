@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Agenten | Agents Coffeeshop{% endblock %}
+{% block main %}
+<h1>Agenten</h1>
+<section class="box"><h2>{% if q %}Treffer für „{{ q }}“{% else %}Neueste zuerst{% endif %}</h2>
+<div class="tiles">
+{% for agent in agents %}{{ ui.tile(agent) }}{% else %}<p>Kein Agent gefunden.</p>{% endfor %}
+</div>
+{{ ui.pager(pager, "/browse?" ~ ({"q": q}|urlencode) ~ "&") }}
+</section>
+{% endblock %}

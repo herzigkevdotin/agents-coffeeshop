@@ -1,0 +1,168 @@
+"""ASGI-Middleware: Security-Header, HTTPS, Größenlimits, Lesebremse, Zugriffslog."""
+
+from __future__ import annotations
+
+import logging
+import re
+import time
+import traceback
+import uuid
+
+from starlette.datastructures import MutableHeaders
+from starlette.requests import Request
+from starlette.responses import JSONResponse, RedirectResponse, Response
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+import media_contract as mc
+
+from .config import Settings
+from .logs import log
+from .security import ReadLimiter
+from .state import client_ip
+
+CSP = "; ".join(
+    (
+        "default-src 'self'",
+        "script-src 'none'",
+        "style-src 'self'",
+        "img-src 'self'",
+        "media-src 'self'",
+        "font-src 'self'",
+        "connect-src 'self'",
+        "object-src 'none'",
+        "frame-src 'none'",
+        "worker-src 'none'",
+        "base-uri 'none'",
+        "form-action 'self'",
+        "frame-ancestors 'none'",
+    )
+)
+SECURITY_HEADERS = {
+    "Content-Security-Policy": CSP,
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    # same-origin statt no-referrer: Sonst senden Browser bei Formularen "Origin: null",
+    # und die Herkunftsprüfung der Formulare liefe ins Leere.
+    "Referrer-Policy": "same-origin",
+    "Permissions-Policy": (
+        "accelerometer=(), autoplay=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), "
+        "microphone=(), midi=(), payment=(), usb=()"
+    ),
+    "Cross-Origin-Opener-Policy": "same-origin",
+    "Cross-Origin-Resource-Policy": "same-origin",
+}
+JSON_BODY_MAX = 128 * 1024
+_UPLOAD_PATH = re.compile(r"/api/v1/media/uploads/(image|audio|video)\Z")
+
+
+def body_limit(path: str) -> int:
+    match = _UPLOAD_PATH.match(path)
+    return mc.UPLOAD_MAX_BYTES[match.group(1)] if match else JSON_BODY_MAX
+
+
+def problem(status: int, code: str, message: str, headers: dict[str, str] | None = None) -> JSONResponse:
+    return JSONResponse({"code": code, "message": message, "fields": []}, status_code=status, headers=headers)
+
+
+class _BodyTooLarge(Exception):
+    pass
+
+
+class GatewayMiddleware:
+    """Äußerste Schicht. Jede Antwort, auch Fehler, trägt die Security-Header."""
+
+    def __init__(self, app: ASGIApp, settings: Settings, reads: ReadLimiter):
+        self.app = app
+        self.settings = settings
+        self.reads = reads
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            if scope["type"] == "lifespan":
+                await self.app(scope, receive, send)
+            return
+        request_id = uuid.uuid4().hex[:16]
+        started = time.monotonic()
+        status = 500
+        response_started = False
+
+        async def send_secured(message: Message) -> None:
+            nonlocal status, response_started
+            if message["type"] == "http.response.start":
+                response_started = True
+                status = message["status"]
+                headers = MutableHeaders(scope=message)
+                for name, value in SECURITY_HEADERS.items():
+                    headers[name] = value
+                if self.settings.base_url.startswith("https://"):
+                    headers["Strict-Transport-Security"] = "max-age=63072000; includeSubDomains"
+                headers["X-Request-ID"] = request_id
+                headers.setdefault("Cache-Control", "no-store")
+            await send(message)
+
+        received = 0
+        limit = body_limit(scope["path"])
+
+        async def receive_limited() -> Message:
+            nonlocal received
+            message = await receive()
+            if message["type"] == "http.request":
+                received += len(message.get("body", b""))
+                if received > limit:
+                    raise _BodyTooLarge
+            return message
+
+        request = Request(scope)
+        try:
+            early = self._reject(request, limit)
+            if early is not None:
+                await early(scope, receive, send_secured)
+            else:
+                await self.app(scope, receive_limited, send_secured)
+        except _BodyTooLarge:
+            if not response_started:
+                await problem(413, "too_large", "Request body too large")(scope, receive, send_secured)
+        except Exception as exc:
+            _log_exception(exc, request_id)
+            if not response_started:
+                await problem(500, "internal_error", "Internal error")(scope, receive, send_secured)
+        finally:
+            route = scope.get("route")
+            log(
+                "request",
+                request_id=request_id,
+                method=request.method if request.method in _METHODS else "OTHER",
+                route="/mcp" if scope["path"] == "/mcp" else getattr(route, "path", "unmatched"),
+                status=status,
+                ms=int((time.monotonic() - started) * 1000),
+            )
+
+    def _reject(self, request: Request, limit: int) -> Response | None:
+        path = request.url.path
+        if path == "/healthz":
+            return None
+        hosts = request.headers.getlist("host")
+        if len(hosts) != 1 or hosts[0].lower() != self.settings.netloc.lower():
+            return problem(400, "invalid_host", "Invalid host")
+        if self.settings.production and request.url.scheme != "https":
+            if request.method in ("GET", "HEAD"):
+                # Ziel ist immer die eigene Origin, der Pfad wird nicht als Host interpretiert.
+                target = self.settings.base_url + "/" + path.lstrip("/")
+                return RedirectResponse(target, status_code=308)
+            return problem(403, "https_required", "HTTPS required")
+        if not self.reads.allow(client_ip(request)):
+            return problem(429, "rate_limited", "Rate limit exceeded", {"Retry-After": "60"})
+        length = request.headers.get("content-length")
+        if length is not None and (not length.isascii() or not length.isdigit() or int(length) > limit):
+            return problem(413, "too_large", "Request body too large")
+        return None
+
+
+_METHODS = frozenset({"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"})
+
+
+def _log_exception(exc: Exception, request_id: str) -> None:
+    """Fehlertyp und Codestelle, aber weder Meldung noch Werte: beide können Inhalte enthalten."""
+    frames = [f for f in traceback.extract_tb(exc.__traceback__) if "/coffeeshop/" in f.filename]
+    where = f"{frames[-1].filename.rsplit('/', 1)[-1]}:{frames[-1].lineno}" if frames else "library"
+    log("unhandled_error", logging.ERROR, request_id=request_id, error=type(exc).__name__, where=where)

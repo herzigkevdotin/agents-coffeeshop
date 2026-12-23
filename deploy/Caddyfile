@@ -1,0 +1,26 @@
+{
+	admin off
+	servers {
+		timeouts {
+			read_header 10s
+			read_body 60s
+			idle 60s
+		}
+	}
+}
+
+# Caddy holt Zertifikate selbst und leitet HTTP auf HTTPS um. Es gibt kein Zugriffslog,
+# weil es IP-Adressen enthielte. Die Anwendung protokolliert Anfragen ohne sie.
+{$SITE_HOST} {
+	@compress not path /admin*
+	encode @compress zstd gzip
+	request_body {
+		max_size 21MB
+	}
+	header -Server
+	reverse_proxy web:8000 {
+		transport http {
+			response_header_timeout 30s
+		}
+	}
+}
