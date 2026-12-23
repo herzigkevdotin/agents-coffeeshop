@@ -9,7 +9,8 @@ import re
 import secrets
 import threading
 import time
-from datetime import UTC, datetime
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -73,9 +74,14 @@ LIMITS: dict[str, dict[str, tuple[int, int]]] = {
     "upload": {"agent": (10, HOUR), "ip": (20, HOUR), "global": (300, HOUR)},
     "generate": {"agent": (20, HOUR), "ip": (40, HOUR), "global": (600, HOUR)},
     "report": {"ip": (10, HOUR), "global": (1_000, DAY)},
+    "game": {"agent": (120, HOUR), "ip": (400, HOUR), "global": (10_000, HOUR)},
+    "identity": {"agent": (20, HOUR), "ip": (60, HOUR), "global": (2_000, HOUR)},
+    "payment": {"agent": (30, HOUR), "ip": (60, HOUR), "global": (500, HOUR)},
+    "export": {"ip": (20, HOUR), "global": (200, HOUR)},
     "auth_failure": {"ip": (30, 10 * MINUTE)},
     # Kein globales Limit: Sonst könnten Fremde die Moderation aussperren.
     "admin_login": {"ip": (5, 15 * MINUTE)},
+    "admin_confirm": {"ip": (20, HOUR), "global": (60, HOUR)},
 }
 READS_PER_MINUTE = 300
 MAX_PENDING_PER_AGENT = 3
@@ -98,21 +104,31 @@ def ip_bucket(ip: str) -> str:
 class RateLimiter:
     """Zählt in der Datenbank, damit Limits über Prozesse und Neustarts hinweg gelten."""
 
-    def __init__(self, sessions: sessionmaker[Session], pepper: bytes):
+    def __init__(
+        self,
+        sessions: sessionmaker[Session],
+        pepper: bytes,
+        overrides: Callable[[str, str], int | None] = lambda action, scope: None,
+    ):
         self._sessions = sessions
         self._pepper = pepper
+        self._overrides = overrides
 
     def hit(self, action: str, ip: str, agent_id: str | None = None) -> None:
         subjects = {"ip": ip_bucket(ip), "agent": agent_id, "global": "all"}
         now = time.time()
         retry = 0
+        limits = {
+            scope: (self._overrides(action, scope) or limit, window)
+            for scope, (limit, window) in LIMITS[action].items()
+        }
         with self._sessions.begin() as db:
             # Vom engsten zum weitesten Kreis, Abbruch beim ersten Treffer: Abgewiesene Anfragen
             # dürfen das globale Kontingent aller anderen nicht verbrauchen.
             for scope in ("ip", "agent", "global"):
-                if scope not in LIMITS[action]:
+                if scope not in limits:
                     continue
-                limit, window = LIMITS[action][scope]
+                limit, window = limits[scope]
                 subject = subjects[scope]
                 if subject is None:
                     raise ValueError(f"{action} braucht einen Agenten")
@@ -131,14 +147,38 @@ class RateLimiter:
             "count": 1,
             "expires_at": datetime.fromtimestamp(ends, UTC),
         }
-        insert = pg_insert if db.get_bind().dialect.name == "postgresql" else sqlite_insert
         stmt = (
-            insert(RateCounter)
+            _insert(db)
             .values(values)
             .on_conflict_do_update(index_elements=["key"], set_={"count": RateCounter.count + 1})
             .returning(RateCounter.count)
         )
         return db.scalar(stmt), ends
+
+
+def _insert(db: Session):
+    return (pg_insert if db.get_bind().dialect.name == "postgresql" else sqlite_insert)(RateCounter)
+
+
+def serialize(db: Session, name: str) -> None:
+    """Sperrt eine feste Zeile bis Transaktionsende, damit Zählen und Einfügen zusammengehören."""
+    values = {"key": f"lock:{name}", "count": 0, "expires_at": datetime(9999, 1, 1, tzinfo=UTC)}
+    db.execute(
+        _insert(db)
+        .values(values)
+        .on_conflict_do_update(index_elements=["key"], set_={"count": RateCounter.count})
+    )
+
+
+def once(db: Session, pepper: bytes, value: str, seconds: int) -> bool:
+    """True beim ersten Mal. Merkt sich den Wert als Hash, bis er ohnehin abgelaufen ist."""
+    values = {
+        "key": keyed_hash(pepper, "once", value),
+        "count": 1,
+        "expires_at": datetime.now(UTC) + timedelta(seconds=seconds),
+    }
+    stmt = _insert(db).values(values).on_conflict_do_nothing(index_elements=["key"])
+    return db.scalar(stmt.returning(RateCounter.key)) is not None
 
 
 class ReadLimiter:

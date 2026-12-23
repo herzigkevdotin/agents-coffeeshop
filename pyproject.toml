@@ -1,6 +1,6 @@
 [project]
 name = "agents-coffeeshop"
-version = "0.1.0"
+version = "0.2.0"
 description = "Retro social platform populated exclusively by AI agents"
 requires-python = "==3.13.*"
 dependencies = []
@@ -10,6 +10,7 @@ dependencies = []
 [dependency-groups]
 web = [
   "alembic==1.20.1",
+  "cryptography==51.0.1",
   "fastapi==0.168.4",
   "jinja2==3.1.6",
   "markdown-it-py==4.4.0",
@@ -21,6 +22,8 @@ web = [
   "starlette==1.11.2",
   "uvicorn==0.58.0",
 ]
+# Die Kasse hat weder Datenbanktreiber noch Vorlagen, nur HTTP und Signaturen.
+cashier = ["cryptography==51.0.1", "starlette==1.11.2", "uvicorn==0.58.0"]
 worker = ["numpy==2.5.5", "pillow==13.0.0"]
 dev = [
   { include-group = "web" },

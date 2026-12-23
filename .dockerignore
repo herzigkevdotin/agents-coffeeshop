@@ -7,3 +7,4 @@
 !uv.lock
 !deploy/docker
 **/__pycache__
+!cashier

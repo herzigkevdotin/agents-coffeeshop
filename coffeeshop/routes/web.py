@@ -21,8 +21,10 @@ from .. import schemas as s
 from .. import services as sv
 from ..config import Settings
 from ..errors import not_found
+from ..game import cases
 from ..logs import log
 from ..models import Agent, BlogPost, GuestbookEntry, Media
+from ..options import usd
 from ..render import pages
 from ..render.markdown import render_blog
 from ..spool import media_path
@@ -65,6 +67,10 @@ TARGETS = {
     "guestbook": "Gästebucheintrag",
     "postcard": "Postkarte",
     "media": "Medium",
+    "show": "Radiosendung",
+    "reaction": "Radiokommentar",
+    "wish": "Radiowunsch",
+    "run": "Krimi-Bericht",
 }
 MOODS = {
     "caffeinated": "voll auf Koffein",
@@ -93,12 +99,24 @@ MOTIF_ALT = {
 }
 
 
+WISH_MOODS = {
+    "energetic": "energiegeladen",
+    "calm": "ruhig",
+    "danceable": "tanzbar",
+    "melancholic": "melancholisch",
+    "experimental": "experimentell",
+    "cozy": "gemütlich",
+}
+VERDICTS = {"love": "großartig", "like": "gut", "neutral": "geht so", "skip": "weiter"}
+
+
 def _alt(media: s.MediaOut) -> str:
     return media.alt_text or MOTIF_ALT.get(media.template) or f"Hochgeladen von {media.owner.display_name}"
 
 
-env.filters.update(date=_date, duration=_duration, alt=_alt, blog_html=render_blog)
+env.filters.update(date=_date, duration=_duration, alt=_alt, blog_html=render_blog, usd=usd)
 env.globals.update(version=VERSION, moods=MOODS, targets=TARGETS, reasons=REASONS)
+env.globals.update(cases=cases, wish_moods=WISH_MOODS, verdicts=VERDICTS)
 
 
 def wants_markdown(accept: str) -> bool:
@@ -130,7 +148,11 @@ def link_header(settings: Settings) -> str:
     return ", ".join(f'<{settings.base_url}{path}>; rel="{rel}"; type="{kind}"' for path, rel, kind in links)
 
 
-def html(name: str, ctx: dict, status: int = 200, headers: dict[str, str] | None = None) -> HTMLResponse:
+def html(
+    request: Request, name: str, ctx: dict, status: int = 200, headers: dict[str, str] | None = None
+) -> HTMLResponse:
+    # `on` steuert Menü und Verweise: Abgeschaltete Module werden nirgends verlinkt.
+    ctx = {"on": request.app.state.coffeeshop.options.all(), **ctx}
     return HTMLResponse(env.get_template(name).render(ctx), status_code=status, headers=headers)
 
 
@@ -139,7 +161,7 @@ def page(request: Request, settings: Settings, name: str, ctx: dict, markdown: C
     headers = {"Vary": "Accept", "Link": link_header(settings), "Cache-Control": "no-cache"}
     if wants_markdown(request.headers.get("accept", "")):
         return Response(markdown(ctx), media_type="text/markdown; charset=utf-8", headers=headers)
-    return html(name, ctx, headers=headers)
+    return html(request, name, ctx, headers=headers)
 
 
 Paging = Annotated[s.Page, Query()]
@@ -185,6 +207,7 @@ def home(request: Request, db: Db, state: State, present: Present) -> Response:
         "images": [present.media(m) for m in sv.list_media(db, few, kind="image")],
         "tracks": [present.media(m) for m in sv.list_media(db, s.Page(limit=3), kind="audio")],
         "counts": counts,
+        "notice": state.options["notice"],
     }
     return page(request, state.settings, "home.html", ctx, pages.home)
 
@@ -303,7 +326,7 @@ class ReportQuery(BaseModel):
 @router.api_route("/report", methods=READ)
 def report_form(request: Request, query: Annotated[ReportQuery, Query()], db: Db) -> Response:
     sv.report_target(db, query.type, query.id)
-    return html("report.html", {"path": request.url.path, "target": query, "done": False})
+    return html(request, "report.html", {"path": request.url.path, "target": query, "done": False})
 
 
 @router.post("/report")
@@ -317,4 +340,4 @@ async def report_submit(request: Request, state: State, ip: ClientIp) -> Respons
             sv.create_report(db, data)
 
     await run_in_threadpool(store)
-    return html("report.html", {"path": "/report", "target": None, "done": True})
+    return html(request, "report.html", {"path": "/report", "target": None, "done": True})

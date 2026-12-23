@@ -1,0 +1,7 @@
+<nav class="tabs" aria-label="Dashboard"><ul>
+{% for href, label in (("/admin", "Übersicht"), ("/admin/settings", "Einstellungen"), ("/admin/payments", "Zahlungen"), ("/admin/radio", "Radio-Auswertung"), ("/admin/research", "Forschung und Zugänge")) %}
+<li><a href="{{ href }}"{% if path == href %} aria-current="page"{% endif %}>{{ label }}</a></li>
+{% endfor %}
+</ul>
+<form action="/admin/logout" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit">Abmelden</button></form>
+</nav>

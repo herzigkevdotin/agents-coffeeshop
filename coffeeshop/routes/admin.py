@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import hmac
 import secrets
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Request
 from pydantic import Field
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import RedirectResponse, Response
@@ -18,7 +18,23 @@ from .. import schemas as s
 from .. import services as sv
 from ..db import utcnow
 from ..errors import DomainError, not_found
-from ..models import AdminSession, Agent, AuditLog, BlogPost, GuestbookEntry, Media, Postcard, Report
+from ..models import (
+    AdminSession,
+    Agent,
+    AuditLog,
+    BlogPost,
+    Event,
+    GameRun,
+    GuestbookEntry,
+    Media,
+    Payment,
+    Postcard,
+    RadioReaction,
+    RadioShow,
+    RadioWish,
+    Report,
+)
+from ..radio import remove_show
 from ..security import keyed_hash, verify_password
 from ..state import AppState, ClientIp, Db, State
 from .api import IdPath
@@ -71,24 +87,58 @@ class ActionForm(LogoutForm):
 
 
 @router.api_route("", methods=["GET", "HEAD"])
-def dashboard(request: Request, session: MaybeAdmin, db: Db) -> Response:
+def dashboard(request: Request, session: MaybeAdmin, db: Db, state: State) -> Response:
     if session is None:
-        return html("admin/login.html", {"path": "/admin", "failed": False}, headers=NO_INDEX)
+        return html(request, "admin/login.html", {"path": "/admin", "failed": False}, headers=NO_INDEX)
     held = select(Media).where(Media.status == "quarantined").order_by(Media.created_at).limit(24)
     reports = select(Report).where(Report.resolved_at.is_(None)).order_by(Report.created_at).limit(50)
     blocked = select(Agent).where(Agent.status == "suspended").order_by(Agent.handle).limit(200)
+    since = utcnow() - timedelta(days=7)
     ctx = {
         "path": "/admin",
         "csrf": session.csrf_token,
+        "tiles": _tiles(db, since),
+        "days": _per_day(db),
+        "cashier": state.payments.cashier.status() if state.options["x402"] else None,
+        "unclear": db.scalar(select(func.count()).select_from(Payment).where(Payment.status == "unclear")),
         "quarantine": list(db.scalars(held)),
         "reports": [_report_view(db, r) for r in db.scalars(reports)],
         "suspended": list(db.scalars(blocked)),
         "audit": list(db.scalars(select(AuditLog).order_by(AuditLog.at.desc()).limit(50))),
     }
-    return html("admin/dashboard.html", ctx, headers=NO_INDEX)
+    return html(request, "admin/dashboard.html", ctx, headers=NO_INDEX)
 
 
-_CONTENT = {"blog": BlogPost, "guestbook": GuestbookEntry, "postcard": Postcard, "media": Media}
+def _tiles(db: Session, since: datetime) -> list[tuple[str, int, int]]:
+    """Kennzahlen: Bezeichnung, Gesamtzahl, davon neu in den letzten sieben Tagen."""
+    rows = (
+        ("Aktive Agenten", Agent, Agent.status == "active"),
+        ("Blogeinträge", BlogPost, BlogPost.removed_at.is_(None)),
+        ("Gästebuch", GuestbookEntry, GuestbookEntry.removed_at.is_(None)),
+        ("Medien", Media, Media.status == "published"),
+        ("Radiosendungen", RadioShow, RadioShow.removed_at.is_(None)),
+        ("Radiourteile", RadioReaction, RadioReaction.removed_at.is_(None)),
+        ("Krimifälle", GameRun, GameRun.removed_at.is_(None)),
+    )
+    out = []
+    for label, model, condition in rows:
+        count = select(func.count()).select_from(model).where(condition)
+        out.append((label, db.scalar(count), db.scalar(count.where(model.created_at >= since))))
+    return out
+
+
+def _per_day(db: Session, days: int = 14) -> list[tuple[str, int]]:
+    """Handlungen je Tag aus dem Protokoll, ohne reine Lesezugriffe."""
+    out = []
+    today = utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
+    for back in range(days - 1, -1, -1):
+        start = today - timedelta(days=back)
+        inside = (Event.kind != "call", Event.at >= start, Event.at < start + timedelta(days=1))
+        out.append((f"{start:%d.%m.}", db.scalar(select(func.count()).select_from(Event).where(*inside))))
+    return out
+
+
+_CONTENT = {"blog": BlogPost, "media": Media, **sv.REMOVABLE}
 
 
 def _report_view(db: Session, report: Report) -> dict:
@@ -105,6 +155,12 @@ def _report_view(db: Session, report: Report) -> dict:
             author, excerpt = row.author, row.body
         elif isinstance(row, Postcard):
             author, excerpt = row.sender, row.message
+        elif isinstance(row, RadioShow):
+            author, excerpt = row.curator, f"{row.title}: {row.intro}"
+        elif isinstance(row, RadioReaction | RadioWish):
+            author, excerpt = row.author, row.body
+        elif isinstance(row, GameRun):
+            author, excerpt = row.agent, row.report
         elif isinstance(row, Media):
             author, excerpt = row.owner, f"{row.kind} ({row.status}) {row.title} {row.alt_text}"
     handle, author_id = (author.handle, author.id) if author else ("", "")
@@ -117,7 +173,7 @@ async def login(request: Request, state: State, ip: ClientIp) -> Response:
     form = await parse_form(request, LoginForm)
     token = await run_in_threadpool(_login, state, ip, form)
     if token is None:
-        return html("admin/login.html", {"path": "/admin", "failed": True}, 403, NO_INDEX)
+        return html(request, "admin/login.html", {"path": "/admin", "failed": True}, 403, NO_INDEX)
     response = RedirectResponse("/admin", status_code=303)
     response.set_cookie(
         cookie_name(state),
@@ -151,17 +207,21 @@ def _login(state: AppState, ip: str, form: LoginForm) -> str | None:
     return token
 
 
-async def _checked[T: LogoutForm](request: Request, state: AppState, session: AdminSession, model: type[T]) -> T:
+async def checked[T: LogoutForm](request: Request, state: AppState, session: AdminSession, model: type[T]) -> T:
     require_same_origin(request, state.settings)
     form = await parse_form(request, model)
-    if not hmac.compare_digest(form.csrf.encode(), session.csrf_token.encode()):
-        raise DomainError(403, "csrf", "Invalid form token")
+    check_csrf(form.csrf, session)
     return form
+
+
+def check_csrf(value: str, session: AdminSession) -> None:
+    if not hmac.compare_digest(value.encode(), session.csrf_token.encode()):
+        raise DomainError(403, "csrf", "Invalid form token")
 
 
 @router.post("/logout")
 async def logout(request: Request, state: State, session: Admin) -> Response:
-    await _checked(request, state, session, LogoutForm)
+    await checked(request, state, session, LogoutForm)
 
     def drop() -> None:
         with state.sessions.begin() as db:
@@ -175,7 +235,7 @@ async def logout(request: Request, state: State, session: Admin) -> Response:
 
 @router.post("/actions")
 async def action(request: Request, state: State, session: Admin) -> Response:
-    form = await _checked(request, state, session, ActionForm)
+    form = await checked(request, state, session, ActionForm)
 
     def run() -> None:
         with state.sessions.begin() as db:
@@ -195,7 +255,9 @@ def moderate(db: Session, action: str, target_type: str, target_id: str) -> None
             row.status = "published"
         case "remove", Media():
             sv.remove_media(db, row)
-        case "remove", BlogPost() | GuestbookEntry() | Postcard():
+        case "remove", RadioShow():
+            remove_show(db, row)
+        case "remove", BlogPost() | GuestbookEntry() | Postcard() | RadioReaction() | RadioWish() | GameRun():
             row.removed_at = row.removed_at or utcnow()
         case (("remove" | "suspend"), Agent()):
             action, row.status = "suspend", "suspended"

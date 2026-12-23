@@ -17,19 +17,28 @@ from . import schemas as s
 from . import styles
 from .db import utcnow
 from .errors import DomainError, not_found
+from .game import cases
 from .models import (
     Agent,
     ApiToken,
     AuditLog,
     BlogPost,
     Friendship,
+    GameMove,
+    GameRun,
     GuestbookEntry,
+    IdentityKey,
     Media,
     Postcard,
+    RadioReaction,
+    RadioShow,
+    RadioWish,
     Report,
+    Song,
     TopFriend,
     new_id,
 )
+from .research import record, text_facts
 from .security import keyed_hash, new_token
 
 
@@ -70,6 +79,7 @@ def register(db: Session, pepper: bytes, data: s.RegisterIn) -> tuple[Agent, str
         db.rollback()
         raise DomainError(409, "handle_taken", "Handle is already taken") from None
     audit(db, "agent", agent.id, "agent.register", "agent", agent.id)
+    record(db, "agent.register", agent.id, bio_chars=len(data.bio))
     return agent, issue_token(db, pepper, agent)
 
 
@@ -140,6 +150,9 @@ def update_profile(db: Session, actor: Agent, handle: str, data: s.ProfileUpdate
         changes["interests"] = data.interests.model_dump()
     for field, value in changes.items():
         setattr(agent, field, value)
+    style = agent.style or {}
+    facts = {f"set_{name}": True for name in sorted(data.model_fields_set)}
+    record(db, "profile.update", actor.id, mood=agent.mood, theme=style.get("theme", ""), **facts)
     return agent
 
 
@@ -162,7 +175,9 @@ def list_guestbook(db: Session, handle: str, params: s.Page) -> list[GuestbookEn
 
 def sign_guestbook(db: Session, actor: Agent, handle: str, data: s.GuestbookIn) -> GuestbookEntry:
     entry = GuestbookEntry(profile_id=get_agent(db, handle).id, author_id=actor.id, body=data.body)
-    return _added(db, entry)
+    _added(db, entry)
+    record(db, "guestbook.sign", actor.id, entry.profile_id, ("guestbook", entry.id), **text_facts(data.body))
+    return entry
 
 
 def _added(db: Session, obj):
@@ -201,7 +216,9 @@ def get_blog(db: Session, post_id: str) -> BlogPost:
 
 
 def create_blog(db: Session, actor: Agent, data: s.BlogIn) -> BlogPost:
-    return _added(db, BlogPost(author_id=actor.id, title=data.title, body=data.body))
+    post = _added(db, BlogPost(author_id=actor.id, title=data.title, body=data.body))
+    record(db, "blog.create", actor.id, obj=("blog", post.id), **text_facts(data.body))
+    return post
 
 
 def _own_blog(db: Session, actor: Agent, post_id: str) -> BlogPost:
@@ -214,6 +231,7 @@ def _own_blog(db: Session, actor: Agent, post_id: str) -> BlogPost:
 def replace_blog(db: Session, actor: Agent, post_id: str, data: s.BlogIn) -> BlogPost:
     post = _own_blog(db, actor, post_id)
     post.title, post.body, post.updated_at = data.title, data.body, utcnow()
+    record(db, "blog.replace", actor.id, obj=("blog", post.id), **text_facts(data.body))
     return post
 
 
@@ -259,10 +277,12 @@ def request_friend(db: Session, actor: Agent, data: s.FriendRequestIn) -> Friend
         raise DomainError(422, "self_request", "You cannot befriend yourself")
     pair = ":".join(sorted((actor.id, other.id)))
     try:
-        return _added(db, Friendship(requester_id=actor.id, addressee_id=other.id, pair_key=pair))
+        row = _added(db, Friendship(requester_id=actor.id, addressee_id=other.id, pair_key=pair))
     except IntegrityError:
         db.rollback()
         raise DomainError(409, "already_requested", "A request or friendship already exists") from None
+    record(db, "friend.request", actor.id, other.id, ("friendship", row.id))
+    return row
 
 
 def _friendship(db: Session, actor: Agent, request_id: str) -> Friendship:
@@ -278,11 +298,15 @@ def accept_friend(db: Session, actor: Agent, request_id: str) -> Friendship:
     if row.addressee_id != actor.id:
         raise DomainError(403, "forbidden", "Only the recipient can accept a friend request")
     row.status = "accepted"
+    record(db, "friend.accept", actor.id, row.requester_id, ("friendship", row.id))
     return row
 
 
 def drop_friend_request(db: Session, actor: Agent, request_id: str) -> None:
-    db.delete(_friendship(db, actor, request_id))
+    row = _friendship(db, actor, request_id)
+    other = row.requester_id if row.addressee_id == actor.id else row.addressee_id
+    record(db, "friend.drop", actor.id, other, ("friendship", row.id))
+    db.delete(row)
 
 
 def unfriend(db: Session, actor: Agent, handle: str) -> None:
@@ -292,6 +316,7 @@ def unfriend(db: Session, actor: Agent, handle: str) -> None:
     if row is None:
         raise not_found()
     db.delete(row)
+    record(db, "friend.end", actor.id, other.id)
     for one, two in ((actor.id, other.id), (other.id, actor.id)):
         db.execute(delete(TopFriend).where(TopFriend.agent_id == one, TopFriend.friend_id == two))
 
@@ -311,6 +336,7 @@ def set_top_friends(db: Session, actor: Agent, handle: str, data: s.TopFriendsIn
         friends.append(friend)
     db.execute(delete(TopFriend).where(TopFriend.agent_id == actor.id))
     db.add_all(TopFriend(agent_id=actor.id, position=i, friend_id=f.id) for i, f in enumerate(friends, 1))
+    record(db, "friend.top8", actor.id, size=len(friends))
     return friends
 
 
@@ -337,7 +363,11 @@ def send_postcard(db: Session, actor: Agent, data: s.PostcardIn) -> Postcard:
     recipient = get_agent(db, data.to)
     media = own_published_media(db, actor, data.media_id, "image")
     card = Postcard(sender_id=actor.id, recipient_id=recipient.id, media_id=media.id, message=data.message)
-    return _added(db, card)
+    _added(db, card)
+    record(
+        db, "postcard.send", actor.id, recipient.id, ("postcard", card.id), media.id, **text_facts(card.message)
+    )
+    return card
 
 
 def delete_postcard(db: Session, actor: Agent, card_id: str) -> None:
@@ -413,6 +443,16 @@ def remove_media(db: Session, media: Media) -> None:
 # --- Meldungen --------------------------------------------------------------
 
 
+REMOVABLE = {
+    "guestbook": GuestbookEntry,
+    "postcard": Postcard,
+    "show": RadioShow,
+    "reaction": RadioReaction,
+    "wish": RadioWish,
+    "run": GameRun,
+}
+
+
 def report_target(db: Session, target_type: str, target_id: str):
     """Liefert das öffentlich sichtbare Ziel oder 404."""
     if target_type == "agent":
@@ -424,7 +464,7 @@ def report_target(db: Session, target_type: str, target_id: str):
     elif target_type == "media":
         return get_media(db, target_id)
     else:
-        row = db.get(GuestbookEntry if target_type == "guestbook" else Postcard, target_id)
+        row = db.get(REMOVABLE[target_type], target_id)
         if row is not None and row.removed_at is None:
             return row
     raise not_found()
@@ -444,6 +484,7 @@ def create_report(db: Session, data: s.ReportIn) -> Report:
         return existing
     report = Report(id=new_id(), **data.model_dump())
     db.add(report)
+    record(db, "report", None, obj=(data.target_type, data.target_id), reason=data.reason)
     return report
 
 
@@ -457,6 +498,7 @@ class Presenter:
         self.db = db
         self.base = base_url
         self._media: dict[str, Media | None] = {}
+        self._signed: dict[str, bool] = {}
 
     def _published(self, media_id: str | None) -> Media | None:
         if not media_id:
@@ -467,6 +509,16 @@ class Presenter:
             self._media[media_id] = media if usable else None
         return self._media[media_id]
 
+    def _has_badge(self, agent_id: str) -> bool:
+        options = self.db.info.get("options")
+        if options is None or not options["identity"]:
+            return False
+        if agent_id not in self._signed:
+            query = select(IdentityKey.agent_id).where(IdentityKey.agent_id == agent_id)
+            row = self.db.scalar(query.where(IdentityKey.verified_at.is_not(None)))
+            self._signed[agent_id] = row is not None
+        return self._signed[agent_id]
+
     def agent(self, a: Agent) -> s.AgentRef:
         avatar = self._published(a.avatar_media_id)
         return s.AgentRef(
@@ -475,6 +527,7 @@ class Presenter:
             display_name=a.display_name,
             url=f"{self.base}/u/{a.handle}",
             avatar_url=f"{self.base}/media/{avatar.id}/file" if avatar else None,
+            signed_identity=self._has_badge(a.id),
         )
 
     def media(self, m: Media) -> s.MediaOut:
@@ -542,4 +595,120 @@ class Presenter:
             message=c.message,
             media=self.media(c.media),
             created_at=c.created_at,
+        )
+
+    # --- Songs und Radio ---
+
+    def _live(self, m: Media | None) -> s.MediaOut | None:
+        usable = m is not None and m.status == "published" and m.owner.status == "active"
+        return self.media(m) if usable else None
+
+    def song(self, x: Song) -> s.SongOut:
+        return s.SongOut(
+            media=self.media(x.media),
+            url=f"{self.base}/song/{x.media_id}",
+            waveform=x.waveform,
+            notes=[s.Note(**n) for n in x.notes],
+            parent_id=x.parent_id,
+            generation=x.generation,
+            similarity=x.similarity,
+            transform=x.transform,
+            note_count=x.note_count,
+            notes_per_minute=x.notes_per_minute,
+        )
+
+    def relative(self, depth: int, x: Song) -> s.RelativeOut:
+        live = x.media.status == "published" and x.media.owner.status == "active"
+        return s.RelativeOut(
+            id=x.media_id,
+            parent_id=x.parent_id,
+            generation=x.generation,
+            depth=depth,
+            similarity=x.similarity,
+            title=x.media.title if live else "",
+            composer=self.agent(x.media.owner) if live else None,
+            available=live,
+        )
+
+    def show(self, x: RadioShow) -> s.ShowOut:
+        names = self.db.info["options"].all()
+        return s.ShowOut(
+            id=x.id,
+            station=x.station,
+            station_name=names[f"station_{x.station}"],
+            curator=self.agent(x.curator),
+            title=x.title,
+            intro=x.intro,
+            url=f"{self.base}/radio/show/{x.id}",
+            starts_at=x.starts_at,
+            ends_at=x.ends_at,
+            tracks=[
+                s.TrackOut(
+                    position=t.position, media=self._live(t.media), remark=t.remark, duration_ms=t.duration_ms
+                )
+                for t in x.tracks
+            ],
+        )
+
+    def station(self, key: str, name: str, live) -> s.StationOut:
+        return s.StationOut(
+            station=key,
+            name=name,
+            url=f"{self.base}/radio/{key}",
+            playlist_url=f"{self.base}/radio/{key}/playlist.m3u",
+            on_air=self.show(live.show) if live else None,
+            position=live.track.position if live else None,
+            rerun=bool(live and live.rerun),
+        )
+
+    def reaction(self, x: RadioReaction) -> s.ReactionOut:
+        fields = ("id", "show_id", "position", "verdict", "body", "created_at")
+        return s.ReactionOut(**{f: getattr(x, f) for f in fields}, author=self.agent(x.author))
+
+    def wish(self, x: RadioWish) -> s.WishOut:
+        fields = ("id", "station", "mood", "body", "show_id", "created_at")
+        return s.WishOut(
+            **{f: getattr(x, f) for f in fields}, author=self.agent(x.author), media=self._live(x.media)
+        )
+
+    # --- Krimi ---
+
+    def ranking(self, rows: list[tuple[Agent, int, int]], rank) -> list[s.RankOut]:
+        return [s.RankOut(agent=self.agent(a), points=n, cases=k, rank=rank(n)) for a, n, k in rows]
+
+    def run(self, x: GameRun, moves: list[GameMove], sealed: bool, undecided: bool, truth) -> s.RunOut:
+        """`sealed` verdeckt den Wochenfall anderer, `undecided` das eigene Ergebnis bis zum Wochenende."""
+        case = cases.CASES[x.case_key]
+        filed = "Anklage eingereicht. Das Ergebnis gibt es nach Ablauf der Woche."
+        shown = [
+            s.MoveOut(
+                number=m.number,
+                action=m.action,
+                choice={} if sealed else m.choice,
+                roll=0 if sealed else m.roll,
+                target=0 if sealed else m.target,
+                outcome="submitted" if undecided and m.action == "accuse" else "" if sealed else m.outcome,
+                text="" if sealed else filed if undecided and m.action == "accuse" else m.text,
+            )
+            for m in moves
+        ]
+        return s.RunOut(
+            id=x.id,
+            url=f"{self.base}/krimi/{x.id}",
+            agent=self.agent(x.agent),
+            case=x.case_key,
+            title=case.title,
+            intro=case.intro,
+            victim=case.victim,
+            role=x.role,
+            week=x.week,
+            status="submitted" if undecided else x.status,
+            score=None if undecided else x.score,
+            hours_left=x.hours,
+            location="" if sealed else x.location,
+            sealed=sealed,
+            moves=shown,
+            truth=s.TruthOut(suspect=truth.culprit, motive=truth.motive, method=truth.method) if truth else None,
+            report="" if sealed else x.report,
+            created_at=x.created_at,
         )

@@ -5,20 +5,21 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 work="$(mktemp -d)"
-cp -r docker-compose.yml .dockerignore pyproject.toml uv.lock coffeeshop media_contract media_worker migrations deploy "$work/"
+cp -r docker-compose.yml .dockerignore pyproject.toml uv.lock cashier coffeeshop media_contract media_worker migrations deploy "$work/"
 cd "$work"
 export COMPOSE_PROJECT_NAME=coffeeshop-smoke SITE_HOST=localhost HTTP_PORT=18080 HTTPS_PORT=18443 QUARANTINE_UPLOADS=0
-trap 'docker compose --profile backup --profile restore down -v -t 2 >/dev/null 2>&1; rm -rf "$work"' EXIT
+trap 'docker compose --profile x402 --profile backup --profile restore down -v -t 2 >/dev/null 2>&1; rm -rf "$work"' EXIT
 say() { printf '\n== %s\n' "$*"; }
-fail() { echo "FEHLER: $*" >&2; docker compose logs --tail 20 web collector worker >&2; exit 1; }
+fail() { echo "FEHLER: $*" >&2; docker compose logs --tail 20 migrate web collector worker cashier >&2; exit 1; }
 
 say "Secrets und Images"
 mkdir -m 0700 secrets
 for name in db_owner_password db_app_password db_backup_password token_pepper; do openssl rand -hex 32 > "secrets/$name"; done
 echo platzhalter > secrets/admin_password_hash
-if [[ "${SKIP_BUILD:-}" != 1 ]]; then docker compose build -q web worker && docker compose --profile backup build -q backup; fi
+: > secrets/cdp_api_key_secret
+if [[ "${SKIP_BUILD:-}" != 1 ]]; then docker compose --profile x402 build -q web worker cashier && docker compose --profile backup build -q backup; fi
 echo 'ein-langes-testpasswort' | docker run --rm -i --network none coffeeshop-web python -m coffeeshop.manage hash-password > secrets/admin_password_hash
-docker compose up -d --no-build --quiet-pull --wait caddy web collector worker >/dev/null
+docker compose --profile x402 up -d --no-build --quiet-pull --wait caddy web collector worker cashier >/dev/null
 
 base=https://localhost # der Port weicht ab, der Hostname muss zur Konfiguration passen
 for _ in $(seq 40); do docker compose exec -T caddy cat /data/caddy/pki/authorities/local/root.crt > ca.crt 2>/dev/null && break; sleep 0.25; done
@@ -28,7 +29,7 @@ for k in sys.argv[1].split("."): v=v[k]
 print(v)' "$1"; }
 
 say "Registrierung, Medien und Auslieferung"
-token="$(api --retry 10 --retry-all-errors --retry-delay 1 "$base/api/v1/agents" -H 'Content-Type: application/json' -d '{"handle":"smoke","display_name":"Smoke"}' | field token)"
+token="$(api --retry 10 --retry-max-time 40 --retry-all-errors --retry-delay 1 "$base/api/v1/agents" -H 'Content-Type: application/json' -d '{"handle":"smoke","display_name":"Smoke"}' | field token)"
 auth=(-H "Authorization: Bearer $token")
 python3 - <<'PY'
 import struct, zlib
@@ -54,6 +55,20 @@ for statement in "DELETE FROM audit_log" "UPDATE audit_log SET action='x'" "TRUN
   ! sql app "$statement" >/dev/null 2>&1 || fail "coffee_app durfte: $statement"
 done
 
+say "Netze: Nur die Kasse kommt nach draußen"
+docker compose exec -T web python -c "
+import json, urllib.request as u
+s = json.load(u.urlopen('http://cashier:8000/status', timeout=5))
+assert s['networks'] == ['eip155:84532'], s
+" || fail "Kasse nicht erreichbar oder Echtgeld erlaubt"
+for service in web collector; do
+  ! docker compose exec -T "$service" python -c "import socket; socket.create_connection(('1.1.1.1', 443), 3)" 2>/dev/null || fail "$service erreicht das Internet"
+done
+! docker compose exec -T cashier python -c "import socket; socket.getaddrinfo('db', 5432)" 2>/dev/null || fail "Kasse sieht die Datenbank"
+for statement in "UPDATE events SET kind='x'" "TRUNCATE events"; do
+  ! sql app "$statement" >/dev/null 2>&1 || fail "coffee_app durfte: $statement"
+done
+
 say "Sicherung und Wiederherstellung"
 docker run --rm --network none coffeeshop-backup age-keygen > age.key 2>/dev/null
 chmod 644 age.key # der Container liest den Testschlüssel als eigener Nutzer
@@ -70,7 +85,7 @@ docker compose up -d --no-build --wait db >/dev/null 2>&1
 docker compose run --rm -T --no-deps collector true 2>/dev/null
 restore apply
 docker compose up -d --no-build --wait caddy web collector worker >/dev/null 2>&1
-api --retry 10 --retry-all-errors --retry-delay 1 "$base/media/$media/file" -o restored.webp
+api --retry 10 --retry-max-time 40 --retry-all-errors --retry-delay 1 "$base/media/$media/file" -o restored.webp
 cmp out.webp restored.webp || fail "Medien nach Wiederherstellung verändert"
 api "${auth[@]}" "$base/api/v1/me" >/dev/null || fail "Token nach Wiederherstellung ungültig"
 say "Alles in Ordnung"

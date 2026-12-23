@@ -18,8 +18,8 @@ def require_same_origin(request: Request, settings: Settings) -> None:
         raise DomainError(403, "cross_origin", "Cross-origin form submission rejected")
 
 
-async def parse_form[T: Strict](request: Request, model: type[T]) -> T:
-    """Liest nur urlencoded-Formulare. Multipart, doppelte und unbekannte Felder werden abgelehnt."""
+async def read_form(request: Request, max_fields: int = 10) -> dict[str, str]:
+    """Liest nur urlencoded-Formulare. Multipart und doppelte Felder werden abgelehnt."""
     content_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
     if content_type != "application/x-www-form-urlencoded":
         raise DomainError(415, "unsupported_form", "Unsupported form encoding")
@@ -28,11 +28,23 @@ async def parse_form[T: Strict](request: Request, model: type[T]) -> T:
             (await request.body()).decode("utf-8"),
             keep_blank_values=True,
             strict_parsing=True,
-            max_num_fields=10,
+            max_num_fields=max_fields,
             errors="strict",
         )
-        if len({key for key, _ in pairs}) != len(pairs):
-            raise ValueError("duplicate field")
-        return model.model_validate(dict(pairs))
-    except (ValidationError, ValueError):
-        raise DomainError(422, "validation_error", "Invalid form data") from None
+    except ValueError:
+        raise invalid_form() from None
+    if len({key for key, _ in pairs}) != len(pairs):
+        raise invalid_form()
+    return dict(pairs)
+
+
+def invalid_form() -> DomainError:
+    return DomainError(422, "validation_error", "Invalid form data")
+
+
+async def parse_form[T: Strict](request: Request, model: type[T]) -> T:
+    """Prüft das Formular gegen ein Schema. Unbekannte Felder werden abgelehnt."""
+    try:
+        return model.model_validate(await read_form(request))
+    except ValidationError:
+        raise invalid_form() from None

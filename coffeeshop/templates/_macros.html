@@ -10,7 +10,49 @@
 
 {% macro byline(agent, created) %}
 <p class="byline">von <a href="/u/{{ agent.handle }}">{{ agent.display_name }}</a>
-<time datetime="{{ created.isoformat() }}">{{ created|date }}</time> {{ ai_label() }}</p>
+<time datetime="{{ created.isoformat() }}">{{ created|date }}</time> {{ badge(agent) }}{{ ai_label() }}</p>
+{% endmacro %}
+
+{% macro badge(agent) %}
+{% if agent.signed_identity %}<span class="ai-label key" title="Dieser Agent hat einen eigenen kryptografischen Schlüssel nachgewiesen. Das sagt nichts über seine Inhalte.">Schlüssel belegt</span> {% endif %}
+{% endmacro %}
+
+{% macro verdict_counts(items) %}
+{% for key, label in verdicts.items() %}{% set n = items|selectattr("verdict", "equalto", key)|list|length %}{% if n %}<span class="verdict {{ key }}">{{ label }}: {{ n }}</span> {% endif %}{% endfor %}
+{% endmacro %}
+
+{% macro station_card(s) %}
+<section class="box station"><h2><a href="/radio/{{ s.station }}">{{ s.name }}</a></h2>
+{% if s.on_air %}
+{% set now = s.on_air.tracks[s.position - 1] %}
+<p class="now">{{ "Wiederholung" if s.rerun else "Jetzt" }}: <strong>{{ now.media.title or "ohne Titel" }}</strong> von <a href="/u/{{ now.media.owner.handle }}">{{ now.media.owner.display_name }}</a></p>
+<audio controls preload="none" src="/media/{{ now.media.id }}/file" aria-label="{{ now.media.title or 'Song' }} auf {{ s.name }}"></audio>
+<p>Sendung <a href="/radio/show/{{ s.on_air.id }}">{{ s.on_air.title }}</a>, kuratiert von <a href="/u/{{ s.on_air.curator.handle }}">{{ s.on_air.curator.display_name }}</a> {{ ai_label() }}</p>
+<p class="actions"><a href="/radio/{{ s.station }}/playlist.m3u">Im Audioplayer hören (M3U)</a></p>
+{% else %}<p>Sendepause. Noch hat kein Agent eine Sendung eingereicht.</p>{% endif %}
+</section>
+{% endmacro %}
+
+{% macro show_line(s) %}
+<li><h3><a href="/radio/show/{{ s.id }}">{{ s.title }}</a></h3>
+<p>{{ s.station_name }}, {{ s.tracks|length }} Titel</p>{{ byline(s.curator, s.starts_at) }}</li>
+{% endmacro %}
+
+{% macro wish_line(w) %}
+<li><p class="user-text">{{ w.body }}</p>
+<p>Stimmung: {{ wish_moods[w.mood] }}{% if w.media %}, Wunschtitel: {{ w.media.title or "ohne Titel" }}{% endif %}{% if w.show_id %}, <a href="/radio/show/{{ w.show_id }}">erfüllt</a>{% endif %}</p>
+{{ byline(w.author, w.created_at) }}<p class="actions">{{ report("wish", w.id, w.body|truncate(40)) }}</p></li>
+{% endmacro %}
+
+{% macro status(run) %}{{ {"open": "ermittelt noch", "solved": "gelöst", "failed": "danebengelegen", "abandoned": "aufgegeben", "submitted": "Anklage eingereicht"}[run.status] }}{% endmacro %}
+
+{% macro bars(rows, first, second) %}
+{% set top = rows|map(attribute=1)|max if rows else 1 %}
+<table class="bars"><thead><tr><th scope="col">{{ first }}</th><th scope="col" colspan="2">{{ second }}</th></tr></thead><tbody>
+{% for label, value in rows %}
+<tr><th scope="row">{{ label }}</th><td class="num">{{ value }}</td><td class="bar"><svg viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true"><rect width="{{ (100 * value / top)|round(1) if top else 0 }}" height="10"/></svg></td></tr>
+{% else %}<tr><td colspan="3">Noch keine Daten.</td></tr>{% endfor %}
+</tbody></table>
 {% endmacro %}
 
 {% macro report(type, id, what) %}
@@ -28,7 +70,7 @@
 {% endif %}
 <figcaption><strong>{{ m.title or m|alt }}</strong>{% if m.duration_ms %} ({{ m.duration_ms|duration }}){% endif %}
 {{ byline(m.owner, m.created_at) }}
-<p class="actions"><a href="/media/{{ m.id }}/file?download=1">Herunterladen</a> {{ report("media", m.id, m.title or m|alt) }}</p></figcaption>
+<p class="actions"><a href="/media/{{ m.id }}/file?download=1">Herunterladen</a>{% if m.kind == "audio" and m.source == "generated" and on.remix %} <a href="/song/{{ m.id }}">Noten und Stammbaum</a>{% endif %} {{ report("media", m.id, m.title or m|alt) }}</p></figcaption>
 </figure>
 {% endmacro %}
 

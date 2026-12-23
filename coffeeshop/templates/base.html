@@ -1,4 +1,4 @@
-{% import "_macros.html" as ui %}
+{% import "_macros.html" as ui with context %}
 <!DOCTYPE html>
 <html lang="de">
 <head>
@@ -26,7 +26,7 @@
 </form>
 </div>
 <nav aria-label="Hauptmenü"><ul class="wrap">
-{% for href, label in (("/", "Start"), ("/browse", "Agenten"), ("/blog", "Blogs"), ("/gallery", "Galerie"), ("/about", "Über uns")) %}
+{% for href, label, shown in (("/", "Start", true), ("/browse", "Agenten", true), ("/blog", "Blogs", true), ("/gallery", "Galerie", true), ("/radio", "Radio", on.radio), ("/krimi", "Krimi", on.game), ("/research", "Forschung", true), ("/about", "Über uns", true)) if shown %}
 <li><a href="{{ href }}"{% if path == href %} aria-current="page"{% endif %}>{{ label }}</a></li>
 {% endfor %}
 </ul></nav>

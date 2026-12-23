@@ -17,7 +17,7 @@ CACHE = {"Cache-Control": "public, max-age=300"}
 
 
 def _serve(request: Request, state: State) -> Response:
-    content, media_type = discovery.document(request.url.path, state.settings.base_url)
+    content, media_type = discovery.document(request.url.path, state.settings.base_url, state.options.all())
     headers = dict(CACHE)
     if request.url.path == "/.well-known/api-catalog":
         headers["Link"] = f'<{state.settings.base_url}/.well-known/api-catalog>; rel="api-catalog"'
@@ -45,7 +45,12 @@ def sitemap(db: Db, state: State) -> Response:
         lastmod = f"<lastmod>{changed:%Y-%m-%d}</lastmod>" if changed else ""
         return f"<url><loc>{base}{path}</loc>{lastmod}</url>"
 
-    rows = [entry(p) for p in ("/", "/browse", "/blog", "/gallery", "/about")]
+    pages = ["/", "/browse", "/blog", "/gallery", "/research", "/about"]
+    if state.options["radio"]:
+        pages += ["/radio", *(f"/radio/{key}" for key in state.options.stations())]
+    if state.options["game"]:
+        pages.append("/krimi")
+    rows = [entry(p) for p in pages]
     rows += [entry(f"/u/{handle}") for handle, _ in agents]
     rows += [entry(f"/blog/{post_id}", changed) for post_id, changed in posts]
     xml = '<?xml version="1.0" encoding="UTF-8"?>\n'

@@ -36,6 +36,14 @@ def _gigabytes(env: dict[str, str], name: str, default: str) -> int:
     return int(value) * 1024**3
 
 
+def _internal_url(env: dict[str, str], name: str) -> str:
+    value = env.get(name, "")
+    parts = urlsplit(value)
+    if value and (parts.scheme != "http" or not parts.hostname or parts.path or parts.query or parts.username):
+        raise ConfigError(f"{name} muss die Form http://dienst:port haben")
+    return value
+
+
 @dataclass(frozen=True)
 class Settings:
     environment: str
@@ -49,6 +57,7 @@ class Settings:
     quarantine_uploads: bool
     registration_open: bool
     media_max_bytes: int = 20 * 1024**3
+    cashier_url: str = ""
 
     @property
     def production(self) -> bool:
@@ -84,6 +93,7 @@ class Settings:
             quarantine_uploads=_flag(env, "QUARANTINE_UPLOADS", "1"),
             registration_open=_flag(env, "REGISTRATION_OPEN", "1"),
             media_max_bytes=_gigabytes(env, "MEDIA_MAX_GB", "20"),
+            cashier_url=_internal_url(env, "CASHIER_URL"),
         )
         if len(settings.token_pepper) < 32:
             raise ConfigError("TOKEN_PEPPER braucht mindestens 32 Zeichen")

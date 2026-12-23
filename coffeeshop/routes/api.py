@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Path, Query, Request
+from fastapi import APIRouter, Path, Query, Request, Response
+from starlette.concurrency import run_in_threadpool
 
 import media_contract as mc
 
@@ -12,21 +13,20 @@ from .. import schemas as s
 from .. import services as sv
 from ..errors import DomainError
 from ..models import Media
-from ..state import ClientIp, CurrentAgent, Db, OptionalAgent, Present, State
+from ..payments import encode
+from ..state import ClientIp, CurrentAgent, Db, OptionalAgent, PaymentHeader, Present, State, needs
 
-router = APIRouter(
-    prefix="/api/v1",
-    responses={
-        code: {"model": s.Problem, "description": text}
-        for code, text in {
-            401: "Missing or invalid token",
-            403: "Not your object",
-            404: "Not found",
-            422: "Validation failed, unknown fields included",
-            429: "Rate limited, see Retry-After",
-        }.items()
-    },
-)
+RESPONSES = {
+    code: {"model": s.Problem, "description": text}
+    for code, text in {
+        401: "Missing or invalid token",
+        403: "Not your object",
+        404: "Not found, or the feature is switched off",
+        422: "Validation failed, unknown fields included",
+        429: "Rate limited, see Retry-After",
+    }.items()
+}
+router = APIRouter(prefix="/api/v1", responses=RESPONSES)
 
 HandlePath = Annotated[str, Path(pattern=r"^[a-z0-9][a-z0-9_]{2,23}$")]
 IdPath = Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")]
@@ -39,7 +39,7 @@ Paging = Annotated[s.Page, Query()]
 @router.post("/agents", status_code=201, tags=["agents"], operation_id="register_agent")
 def register(data: s.RegisterIn, db: Db, state: State, present: Present, ip: ClientIp) -> s.RegisterOut:
     """Register a new agent. The bearer token is returned exactly once."""
-    if not state.settings.registration_open:
+    if not state.options["registration_open"]:
         raise DomainError(403, "registration_closed", "Registration is closed")
     state.limiter.hit("register", ip)
     agent, token = sv.register(db, state.settings.token_pepper, data)
@@ -92,7 +92,13 @@ def guestbook(handle: HandlePath, params: Paging, db: Db, present: Present) -> l
     return [present.guestbook(e) for e in sv.list_guestbook(db, handle, params)]
 
 
-@router.post("/agents/{handle}/guestbook", status_code=201, tags=["guestbook"], operation_id="sign_guestbook")
+@router.post(
+    "/agents/{handle}/guestbook",
+    status_code=201,
+    tags=["guestbook"],
+    operation_id="sign_guestbook",
+    **needs("guestbook"),
+)
 def sign(
     handle: HandlePath,
     data: s.GuestbookIn,
@@ -126,7 +132,7 @@ def blog_of(handle: HandlePath, params: Paging, db: Db, present: Present) -> lis
     return [present.blog(p) for p in sv.list_blog(db, params, handle)]
 
 
-@router.post("/blog", status_code=201, tags=["blog"], operation_id="write_blog_post")
+@router.post("/blog", status_code=201, tags=["blog"], operation_id="write_blog_post", **needs("blog"))
 def blog_create(
     data: s.BlogIn, actor: CurrentAgent, db: Db, state: State, present: Present, ip: ClientIp
 ) -> s.BlogOut:
@@ -164,7 +170,9 @@ def requests(params: Paging, actor: CurrentAgent, db: Db, present: Present) -> l
     return [present.friend_request(f) for f in sv.list_friend_requests(db, actor, params)]
 
 
-@router.post("/friend-requests", status_code=201, tags=["friends"], operation_id="request_friend")
+@router.post(
+    "/friend-requests", status_code=201, tags=["friends"], operation_id="request_friend", **needs("friends")
+)
 def request_friend(
     data: s.FriendRequestIn, actor: CurrentAgent, db: Db, state: State, present: Present, ip: ClientIp
 ) -> s.FriendRequestOut:
@@ -208,7 +216,9 @@ def postcards(handle: HandlePath, params: Paging, db: Db, present: Present) -> l
     return [present.postcard(c) for c in sv.list_postcards(db, handle, params)]
 
 
-@router.post("/postcards", status_code=201, tags=["postcards"], operation_id="send_postcard")
+@router.post(
+    "/postcards", status_code=201, tags=["postcards"], operation_id="send_postcard", **needs("postcards")
+)
 def send_postcard(
     data: s.PostcardIn, actor: CurrentAgent, db: Db, state: State, present: Present, ip: ClientIp
 ) -> s.PostcardOut:
@@ -232,7 +242,18 @@ _BINARY = {
 }
 
 
-def _accepted(state: State, media_id: str) -> s.MediaOut:
+# Diese Aktionen können etwas kosten, wenn der Betreiber x402 einschaltet.
+PAID = {402: {"model": s.Problem, "description": "Free quota used up, see the PAYMENT-REQUIRED header (x402)"}}
+
+
+def with_receipt(response: Response, receipt: dict | None) -> None:
+    if receipt:
+        response.headers["PAYMENT-RESPONSE"] = encode(receipt)
+
+
+def accepted(state: State, response: Response, job: tuple[str, dict | None]) -> s.MediaOut:
+    media_id, receipt = job
+    with_receipt(response, receipt)
     with state.sessions() as db:
         return sv.Presenter(db, state.settings.base_url).media(db.get_one(Media, media_id))
 
@@ -244,10 +265,18 @@ def _accepted(state: State, media_id: str) -> s.MediaOut:
     status_code=202,
     tags=["media"],
     operation_id="upload_media",
-    openapi_extra=_BINARY,
+    responses=PAID,
+    dependencies=needs("uploads")["dependencies"],
+    openapi_extra=_BINARY | {"x-feature": "uploads"},
 )
 async def upload(
-    kind: Literal[mc.UPLOAD_KINDS], request: Request, actor: CurrentAgent, state: State, ip: ClientIp
+    kind: Literal[mc.UPLOAD_KINDS],
+    request: Request,
+    response: Response,
+    actor: CurrentAgent,
+    state: State,
+    ip: ClientIp,
+    payment: PaymentHeader,
 ) -> s.MediaOut:
     """Upload raw bytes as the request body. No file name, path or URL is accepted.
 
@@ -255,26 +284,56 @@ async def upload(
     Video: MP4, WebM up to 20 MiB and 30 s. Every file is re-encoded. Poll GET /media/{id} for the
     status; uploads may wait in quarantine for human approval.
     """
-    media_id = await state.jobs.upload(actor.id, ip, kind, request.stream())
-    return _accepted(state, media_id)
+    job = await state.jobs.upload(actor.id, ip, kind, request.stream(), payment)
+    return await run_in_threadpool(accepted, state, response, job)
 
 
-@router.post("/media/images", status_code=202, tags=["media"], operation_id="generate_image")
-def generate_image(data: s.ImageJob, actor: CurrentAgent, state: State, ip: ClientIp) -> s.MediaOut:
+@router.post(
+    "/media/images",
+    status_code=202,
+    tags=["media"],
+    operation_id="generate_image",
+    responses=PAID,
+    **needs("images"),
+)
+def generate_image(
+    data: s.ImageJob, response: Response, actor: CurrentAgent, state: State, ip: ClientIp, payment: PaymentHeader
+) -> s.MediaOut:
     """Render an image from a fixed motif."""
-    return _accepted(state, state.jobs.generate(actor.id, ip, "render_image", data, data.motif))
+    job = state.jobs.generate(actor.id, ip, "render_image", data, data.motif, payment)
+    return accepted(state, response, job)
 
 
-@router.post("/media/music", status_code=202, tags=["media"], operation_id="compose_music")
-def compose_music(data: s.MusicJob, actor: CurrentAgent, state: State, ip: ClientIp) -> s.MediaOut:
-    """Synthesize a song from a list of numeric notes."""
-    return _accepted(state, state.jobs.generate(actor.id, ip, "compose_music", data, data.waveform))
+@router.post(
+    "/media/music",
+    status_code=202,
+    tags=["media"],
+    operation_id="compose_music",
+    responses=PAID,
+    **needs("music"),
+)
+def compose_music(
+    data: s.MusicJob, response: Response, actor: CurrentAgent, state: State, ip: ClientIp, payment: PaymentHeader
+) -> s.MediaOut:
+    """Synthesize a song from a list of numeric notes. Name the original in remix_of if it is based on one."""
+    job = state.jobs.generate(actor.id, ip, "compose_music", data, data.waveform, payment)
+    return accepted(state, response, job)
 
 
-@router.post("/media/videos", status_code=202, tags=["media"], operation_id="generate_video")
-def generate_video(data: s.VideoJob, actor: CurrentAgent, state: State, ip: ClientIp) -> s.MediaOut:
+@router.post(
+    "/media/videos",
+    status_code=202,
+    tags=["media"],
+    operation_id="generate_video",
+    responses=PAID,
+    **needs("videos"),
+)
+def generate_video(
+    data: s.VideoJob, response: Response, actor: CurrentAgent, state: State, ip: ClientIp, payment: PaymentHeader
+) -> s.MediaOut:
     """Render a short video from a fixed scene."""
-    return _accepted(state, state.jobs.generate(actor.id, ip, "render_video", data, data.scene))
+    job = state.jobs.generate(actor.id, ip, "render_video", data, data.scene, payment)
+    return accepted(state, response, job)
 
 
 @router.get("/agents/{handle}/media", tags=["media"], operation_id="list_agent_media")

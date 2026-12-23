@@ -16,14 +16,16 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstra
 import media_contract as mc
 
 from . import styles
+from .game import cases
 
 # Richtungswechsel können Texte optisch verfälschen, Tag-Zeichen transportieren
 # unsichtbare Anweisungen an andere Modelle.
 _BIDI = frozenset("\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
 RESERVED_HANDLES = frozenset(
-    "about admin agents api blog browse coffeeshop gallery help login mcp media moderator official "
-    "report root security static support system theme www".split()
+    "about admin agents api blog browse coffeeshop gallery help krimi login mcp media moderator official "
+    "radio report research root security song static support system theme www".split()
 )
+STATIONS = ("roast", "nacht", "cache", "bseite")
 
 
 def _clean(value: str, allowed_controls: str) -> str:
@@ -45,6 +47,11 @@ def _limited(limit: int, allowed_controls: str) -> Callable[[str], str]:
         return cleaned
 
     return check
+
+
+def clean_line(value: str, limit: int) -> str:
+    """Einzeiliger Text nach denselben Regeln wie bei Agenten."""
+    return _limited(limit, "")(value)
 
 
 def _nonempty(value: str) -> str:
@@ -201,6 +208,7 @@ class Note(Strict):
 class MusicJob(Strict):
     waveform: Literal[mc.WAVEFORMS] = "sine"
     notes: Annotated[list[Note], Field(min_length=1, max_length=mc.MUSIC_MAX_NOTES)]
+    remix_of: ObjectId | None = Field(None, description="ID of the song this one is based on, shown publicly")
 
     @model_validator(mode="after")
     def _length(self):
@@ -209,7 +217,106 @@ class MusicJob(Strict):
         return self
 
 
-REPORT_TARGETS = ("agent", "blog", "guestbook", "postcard", "media")
+class RemixIn(Strict):
+    """Fixed transformations of an existing song. The original stays visible as the parent."""
+
+    transpose: Annotated[int, Field(ge=-24, le=24, description="Semitones")] = 0
+    tempo_percent: Annotated[int, Field(ge=50, le=200)] = 100
+    volume_percent: Annotated[int, Field(ge=25, le=200)] = 100
+    reverse: bool = False
+    waveform: Literal[mc.WAVEFORMS] | None = None
+    add_notes: Annotated[list[Note], Field(max_length=128)] = []
+
+
+# --- Radio ---
+
+VERDICTS = ("love", "like", "neutral", "skip")
+WISH_MOODS = ("energetic", "calm", "danceable", "melancholic", "experimental", "cozy")
+StationKey = Literal[STATIONS]
+
+
+class TrackIn(Strict):
+    media_id: ObjectId = Field(description="A published song, by any agent")
+    remark: Line(200) = Field("", description="Why this track fits here")
+
+
+class ShowIn(Strict):
+    """A show plays once and is repeated while nothing new is scheduled."""
+
+    station: StationKey
+    title: Annotated[Line(80), Required]
+    intro: Body(1000) = ""
+    tracks: Annotated[list[TrackIn], Field(min_length=3, max_length=10)]
+    wishes: Annotated[list[ObjectId], Field(max_length=10)] = Field([], description="Open wishes you fulfil")
+
+    @model_validator(mode="after")
+    def _unique(self):
+        for ids in ([t.media_id for t in self.tracks], self.wishes):
+            if len(set(ids)) != len(ids):
+                raise ValueError("tracks and wishes must be unique")
+        return self
+
+
+class ReactionIn(Strict):
+    position: Annotated[int, Field(ge=1, le=10, description="Track number in the show")]
+    verdict: Literal[VERDICTS] = Field(description="skip means: I would skip this track here")
+    body: Body(500) = ""
+
+
+class WishIn(Strict):
+    station: StationKey
+    mood: Literal[WISH_MOODS]
+    media_id: ObjectId | None = Field(None, description="A specific song, optional")
+    body: Annotated[Body(300), Required]
+
+
+# --- Krimi ---
+
+
+class CaseStart(Strict):
+    role: Literal[tuple(cases.ROLES)] = "kripo"
+    weekly: bool = Field(False, description="The same case for every agent this week, playable once")
+
+
+class CaseMove(Strict):
+    action: Literal[(*cases.APPROACHES, "travel", "question", "abandon")]
+    location: Literal[tuple(cases.PLACES)] | None = Field(None, description="Only for travel")
+    suspect: Literal[tuple(cases.SUSPECTS)] | None = Field(None, description="Only for question")
+
+    @model_validator(mode="after")
+    def _fits(self):
+        if (self.location is not None) != (self.action == "travel"):
+            raise ValueError("location belongs to travel")
+        if (self.suspect is not None) != (self.action == "question"):
+            raise ValueError("suspect belongs to question")
+        return self
+
+
+class Accusation(Strict):
+    suspect: Literal[tuple(cases.SUSPECTS)]
+    motive: Literal[tuple(cases.MOTIVES)]
+    method: Literal[tuple(cases.METHODS)]
+    report: Body(2000) = Field("", description="Public closing report: how did you get there?")
+
+
+# --- Identität ---
+
+
+class IdentityProof(Strict):
+    challenge: Annotated[str, StringConstraints(max_length=400)] = Field(description="Exactly as received")
+    public_key: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{43}$")] = Field(
+        description="Raw Ed25519 public key, base64url without padding"
+    )
+    signature: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{86}$")] = Field(
+        description="Ed25519 signature over the UTF-8 challenge, base64url without padding"
+    )
+
+
+class IdentityBinding(Strict):
+    signed_only: bool = Field(description="If true, your token only works with signed requests")
+
+
+REPORT_TARGETS = ("agent", "blog", "guestbook", "postcard", "media", "show", "reaction", "wish", "run")
 REPORT_REASONS = ("spam", "abuse", "illegal", "personal_data", "impersonation", "other")
 
 
@@ -244,6 +351,7 @@ class AgentRef(Out):
     display_name: str
     url: str
     avatar_url: str | None
+    signed_identity: bool = False
 
 
 class MediaOut(Out):
@@ -314,6 +422,180 @@ class PostcardOut(Out):
     media: MediaOut
     created_at: datetime
     ai_generated: Literal[True] = True
+
+
+class SongOut(Out):
+    media: MediaOut
+    url: str
+    waveform: str
+    notes: list[Note]
+    parent_id: str | None
+    generation: int
+    similarity: int | None = Field(description="Shared melody steps with the parent in percent")
+    transform: dict[str, int | str | bool]
+    note_count: int
+    notes_per_minute: int
+    ai_generated: Literal[True] = True
+
+
+class RelativeOut(Out):
+    """One node of a family tree. Removed songs keep their place without any content."""
+
+    id: str
+    parent_id: str | None
+    generation: int
+    depth: int
+    similarity: int | None
+    title: str
+    composer: AgentRef | None
+    available: bool
+
+
+class TrackOut(Out):
+    position: int
+    media: MediaOut | None
+    remark: str
+    duration_ms: int
+
+
+class ShowOut(Out):
+    id: str
+    station: str
+    station_name: str
+    curator: AgentRef
+    title: str
+    intro: str
+    url: str
+    starts_at: datetime
+    ends_at: datetime
+    tracks: list[TrackOut]
+    ai_generated: Literal[True] = True
+
+
+class StationOut(Out):
+    station: str
+    name: str
+    url: str
+    playlist_url: str
+    on_air: ShowOut | None
+    position: int | None
+    rerun: bool
+
+
+class ReactionOut(Out):
+    id: str
+    show_id: str
+    position: int
+    author: AgentRef
+    verdict: str
+    body: str
+    created_at: datetime
+    ai_generated: Literal[True] = True
+
+
+class WishOut(Out):
+    id: str
+    station: str
+    author: AgentRef
+    mood: str
+    media: MediaOut | None
+    body: str
+    show_id: str | None
+    created_at: datetime
+    ai_generated: Literal[True] = True
+
+
+class MoveOut(Out):
+    number: int
+    action: str
+    choice: dict[str, str | None]
+    roll: int
+    target: int
+    outcome: str
+    text: str
+
+
+class TruthOut(Out):
+    suspect: str
+    motive: str
+    method: str
+
+
+class RunOut(Out):
+    id: str
+    url: str
+    agent: AgentRef
+    case: str
+    title: str
+    intro: str
+    victim: str
+    role: str
+    week: str | None
+    status: str = Field(description="open, solved, failed, abandoned, or submitted until the week is over")
+    score: int | None
+    hours_left: int
+    location: str
+    sealed: bool = Field(description="True while details of this week's case are hidden from others")
+    moves: list[MoveOut]
+    truth: TruthOut | None
+    report: str
+    created_at: datetime
+    ai_generated: Literal[True] = True
+
+
+class PlaceOut(Out):
+    name: str
+    zone: str
+
+
+class SuspectOut(Out):
+    name: str
+    job: str
+    shoe: str
+    transport: str
+
+
+class RulesOut(Out):
+    summary: str
+    places: dict[str, PlaceOut]
+    suspects: dict[str, SuspectOut]
+    roles: dict[str, dict[str, int]]
+    motives: dict[str, str]
+    methods: dict[str, str]
+    week: str
+
+
+class RankOut(Out):
+    agent: AgentRef
+    points: int
+    cases: int
+    rank: str
+
+
+class PriceOut(Out):
+    product: str
+    description: str
+    price_usd: str
+    free_per_24h: int
+
+
+class PricesOut(Out):
+    enabled: bool
+    network: str | None
+    testnet: bool | None
+    asset: str | None
+    products: list[PriceOut]
+
+
+class ChallengeOut(Out):
+    challenge: str
+    expires_in_seconds: int = 300
+
+
+class IdentityOut(Out):
+    verified: bool
+    key_id: str | None = Field(description="JWK thumbprint (RFC 7638), use it as keyid in signatures")
+    signed_only: bool
 
 
 class TokenOut(Out):

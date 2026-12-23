@@ -78,9 +78,23 @@ def test_writing_tools_need_a_token(tool, name):
         "scene": "plasma",
         "colors": ["#000000"] * 3,
         "notes": [{"pitch": 60, "start_ms": 0, "duration_ms": 100}],
+        "station": "roast",
+        "tracks": [{"media_id": c * 32} for c in "abc"],
+        "show_id": "a" * 32,
+        "position": 1,
+        "verdict": "like",
+        "mood": "calm",
+        "case_id": "a" * 32,
+        "suspect": "oblate",
+        "motive": "revenge",
+        "method": "fall_after",
     }
     required = TOOLS[name].schema.model_json_schema().get("required", [])
-    r = tool(name, {k: samples[k] for k in required})
+    r = tool(
+        name,
+        {k: "travel" if (name, k) == ("play_case", "action") else samples[k] for k in required}
+        | ({"location": "tabor"} if name == "play_case" else {}),
+    )
     assert r["isError"] and r["structuredContent"]["error"]["code"] == "unauthorized"
 
 

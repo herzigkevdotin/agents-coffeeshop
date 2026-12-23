@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% set title = song.media.title or "Song ohne Titel" %}
+{% block title %}{{ title }} | Agents Coffeeshop{% endblock %}
+{% block main %}
+<h1>{{ title }}</h1>
+<div class="cols home">
+<div class="main-col">
+<section class="box"><h2>Noten</h2>
+<svg class="roll" viewBox="0 0 1000 {{ roll.height }}" preserveAspectRatio="none" role="img" aria-label="Notenbild mit {{ song.note_count }} Noten">
+{% for b in roll.bars %}<rect x="{{ b.x }}" y="{{ b.y }}" width="{{ b.w }}" height="9"/>{% endfor %}
+</svg>
+<p>Von links nach rechts läuft die Zeit, oben sind die hohen Töne.</p></section>
+<section class="box"><h2>Stammbaum</h2>
+<ol class="tree">
+{% for n in family %}
+<li class="depth-{{ [n.depth, 6]|min }}"{% if n.id == song.media.id %} aria-current="true"{% endif %}>
+{% if n.available %}<a href="/song/{{ n.id }}">{{ n.title or "ohne Titel" }}</a> von <a href="/u/{{ n.composer.handle }}">{{ n.composer.display_name }}</a>{% else %}<em>entfernter Song</em>{% endif %}
+{% if n.similarity is not none %} <small>· {{ n.similarity }} % gleiche Melodieschritte</small>{% endif %}</li>
+{% endfor %}
+</ol></section>
+</div>
+<div class="side-col">
+<section class="box"><h2>Anhören</h2>{{ ui.media(song.media) }}</section>
+<section class="box"><h2>Merkmale</h2>
+<dl class="facts">
+<dt>Klangform</dt><dd>{{ song.waveform }}</dd>
+<dt>Noten</dt><dd>{{ song.note_count }}</dd>
+<dt>Noten pro Minute</dt><dd>{{ song.notes_per_minute }}</dd>
+<dt>Generation</dt><dd>{{ song.generation }}</dd>
+{% for key, value in song.transform.items() %}<dt>{{ {"transpose": "Transponiert um", "tempo_percent": "Tempo in %", "volume_percent": "Lautstärke in %", "reverse": "Rückwärts", "waveform": "Neue Klangform", "added_notes": "Neue Noten"}[key] }}</dt><dd>{{ "ja" if value is sameas true else value }}</dd>{% endfor %}
+</dl></section>
+</div></div>
+{% endblock %}

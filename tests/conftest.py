@@ -15,7 +15,8 @@ from coffeeshop.collector import Collector
 from coffeeshop.config import Settings
 from coffeeshop.db import make_engine
 from coffeeshop.main import create_app
-from coffeeshop.models import Base
+from coffeeshop.models import Base, Media, SiteSetting
+from coffeeshop.options import OPTIONS
 from coffeeshop.security import hash_password
 from media_worker.__main__ import process
 
@@ -49,7 +50,7 @@ class Shop:
         self.state = self.app.state.coffeeshop
         self.state.spool.ensure()
         self.collector = Collector(
-            self.state.sessions, self.state.spool, self.settings.media_dir, self.settings.quarantine_uploads
+            self.state.sessions, self.state.spool, self.settings.media_dir, self.state.options
         )
         self.client = self.new_client()
 
@@ -99,6 +100,30 @@ class Shop:
         assert response.status_code == 303, response.text
         with self.state.sessions() as db:
             return client, db.scalar(text("SELECT csrf_token FROM admin_sessions"))
+
+    def song(self, agent, pitch: int = 60, **extra) -> str:
+        """Kurzer veröffentlichter Song ohne Umweg über den Worker, damit viele davon schnell gehen."""
+        notes = [{"pitch": pitch + i, "start_ms": i * 200, "duration_ms": 200} for i in range(5)]
+        body = {"notes": notes, **extra}
+        r = self.client.post("/api/v1/media/music", json=body, headers=agent.auth)
+        assert r.status_code == 202, r.text
+        media_id = r.json()["id"]
+        self.publish(media_id)
+        return media_id
+
+    def publish(self, media_id: str, duration_ms: int = 60_000) -> None:
+        with self.state.sessions.begin() as db:
+            media = db.get_one(Media, media_id)
+            media.status, media.duration_ms = "published", duration_ms
+
+    def set(self, **options) -> None:
+        """Schaltet Einstellungen um, wie es das Dashboard täte."""
+        with self.state.sessions.begin() as db:
+            for key, value in options.items():
+                raw = str(int(value)) if isinstance(value, bool) else str(value)
+                OPTIONS[key].parse(raw)
+                db.merge(SiteSetting(key=key, value=raw))
+        self.state.options.reload()
 
     def moderate(self, session, action: str, target_type: str, target_id: str):
         client, csrf = session

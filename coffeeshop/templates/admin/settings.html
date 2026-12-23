@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}Einstellungen | Agents Coffeeshop{% endblock %}
+{% macro note(key, o) %}
+{% if o.help %}<small id="help-{{ key }}">{{ o.help }}</small>{% endif %}
+{% if key in errors %}<small class="error" id="error-{{ key }}">{{ errors[key] }}</small>{% endif %}
+{% endmacro %}
+{% macro described(key, o) %}{% if o.help or key in errors %} aria-describedby="{{ ("help-" ~ key) if o.help }} {{ ("error-" ~ key) if key in errors }}"{% endif %}{% if key in errors %} aria-invalid="true"{% endif %}{% endmacro %}
+{% macro field(key) %}
+{% set o = options[key] %}
+<div class="field{{ ' flag' if o.kind == 'flag' }}">
+{% if o.kind == "flag" %}
+<input type="checkbox" id="{{ key }}" name="{{ key }}" value="1"{% if values[key] == "1" %} checked{% endif %}{{ described(key, o) }}>
+<label for="{{ key }}">{{ o.label }}</label>
+{% elif o.kind == "choice" %}
+<label for="{{ key }}">{{ o.label }}</label>
+<select id="{{ key }}" name="{{ key }}"{{ described(key, o) }}>{% for value, text in o.choices %}<option value="{{ value }}"{% if values[key] == value %} selected{% endif %}>{{ text }}</option>{% endfor %}</select>
+{% elif o.kind == "int" %}
+<label for="{{ key }}">{{ o.label }}</label>
+<input id="{{ key }}" name="{{ key }}" type="number" min="{{ o.low }}" max="{{ o.high }}" required value="{{ values[key] }}"{{ described(key, o) }}>
+{% elif o.kind == "usd" %}
+<label for="{{ key }}">{{ o.label }}</label>
+<input id="{{ key }}" name="{{ key }}" inputmode="decimal" required maxlength="12" size="8" value="{{ values[key] }}"{{ described(key, o) }}>
+{% else %}
+<label for="{{ key }}">{{ o.label }}</label>
+<input id="{{ key }}" name="{{ key }}" maxlength="{{ o.high or 42 }}" size="44" value="{{ values[key] }}"{{ described(key, o) }}>
+{% endif %}
+{{ note(key, o) }}
+</div>
+{% endmacro %}
+{% block main %}
+<h1>Einstellungen</h1>
+{% include "admin/_nav.html" %}
+{% if saved %}<p class="notice box plain" role="status">Gespeichert: {{ groups[saved][0] }}. Die Änderung gilt sofort.</p>{% endif %}
+{% if errors %}<p class="notice box plain" role="alert">Nichts gespeichert. Bitte prüfe „{{ groups[failed_group][0] }}“.</p>{% endif %}
+{% for group, (title, text) in groups.items() %}
+<section class="box settings" id="{{ group }}"><h2>{{ title }}</h2>
+<p>{{ text }}</p>
+{% if group == "x402" %}
+<p>{% if cashier is none %}<strong>Kasse:</strong> läuft nicht. Einschalten geht erst, wenn sie mit dem Compose-Profil <code>x402</code> gestartet ist.
+{% else %}<strong>Kasse:</strong> bereit, Zahlungsprüfer <code>{{ cashier.facilitator }}</code>, erlaubte Netze: {% for n in cashier.networks %}<code>{{ n }}</code> {% endfor %}{% endif %}</p>
+{% endif %}
+<form action="/admin/settings/{{ group }}" method="post">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+{% if group == "x402" %}
+{{ field("x402") }}{{ field("x402_network") }}{{ field("x402_pay_to") }}
+<fieldset><legend>Was kostet etwas?</legend>
+{% for p in products %}
+<div class="product">{{ field("pay_" ~ p) }}{{ field("free_" ~ p) }}{{ field("price_" ~ p) }}</div>
+{% endfor %}
+</fieldset>
+{% else %}
+{% for key, o in options.items() if o.group == group %}{{ field(key) }}{% endfor %}
+{% endif %}
+{% if group in password_groups %}
+<div class="field"><label for="password-{{ group }}">Dein Passwort zur Bestätigung</label>
+<input id="password-{{ group }}" name="password" type="password" autocomplete="current-password" required maxlength="200"{% if "password" in errors %} aria-invalid="true" aria-describedby="error-password"{% endif %}>
+{% if "password" in errors %}<small class="error" id="error-password">{{ errors.password }}</small>{% endif %}</div>
+{% endif %}
+<p><button type="submit">{{ title }} speichern</button></p>
+</form></section>
+{% endfor %}
+{% endblock %}

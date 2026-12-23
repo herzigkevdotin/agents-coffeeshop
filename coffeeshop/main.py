@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -9,6 +10,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
+from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
 from starlette.middleware.cors import CORSMiddleware
 from starlette.responses import JSONResponse, Response
@@ -23,7 +25,10 @@ from .logs import configure_logging, log
 from .mcp_server import McpEndpoint
 from .media_jobs import MediaJobs
 from .middleware import GatewayMiddleware
-from .routes import admin, api, meta, web
+from .options import Options
+from .payments import CashierClient, PaymentRequired, Payments, encode
+from .research import AccessMeter
+from .routes import admin, api, control, meta, module_pages, modules, web
 from .security import RateLimiter, ReadLimiter
 from .spool import Spool
 from .state import AppState
@@ -54,13 +59,18 @@ def _error(
     wants_html = "text/html" in request.headers.get("accept", "")
     if wants_html and not request.url.path.startswith(_MACHINE_PATHS):
         headline, text = _ERROR_TEXT.get(status, ("Das hat nicht geklappt", "Bitte prüfe deine Eingabe."))
-        return web.html("error.html", {"path": "", "headline": headline, "text": text}, status, headers)
+        return web.html(request, "error.html", {"path": "", "headline": headline, "text": text}, status, headers)
     body = {"code": code, "message": message, "fields": fields or []}
     return JSONResponse(body, status_code=status, headers=headers)
 
 
 async def _domain_error(request: Request, exc: DomainError) -> Response:
-    return _error(request, exc.status, exc.code, exc.message, retry=exc.retry_after)
+    request.scope["coffeeshop.outcome"] = exc.code
+    response = _error(request, exc.status, exc.code, exc.message, retry=exc.retry_after)
+    if isinstance(exc, PaymentRequired):
+        url = request.app.state.coffeeshop.settings.base_url + request.url.path
+        response.headers["PAYMENT-REQUIRED"] = encode(exc.body(url))
+    return response
 
 
 async def _validation_error(request: Request, exc: RequestValidationError) -> Response:
@@ -85,8 +95,13 @@ async def _http_error(request: Request, exc: HTTPException) -> Response:
 def build_state(settings: Settings) -> AppState:
     engine = make_engine(settings.database_url)
     sessions = make_sessionmaker(engine)
-    limiter = RateLimiter(sessions, settings.token_pepper)
+    options = Options(sessions, settings)
+    # Jede Sitzung kennt die Einstellungen, damit Fachlogik sie ohne Umweg über die Anfrage prüfen kann.
+    sessions.configure(info={"options": options})
+    limiter = RateLimiter(sessions, settings.token_pepper, options.limit)
     spool = Spool(settings.spool_dir)
+    cashier = CashierClient(settings.cashier_url)
+    payments = Payments(sessions, options, limiter, settings.token_pepper, cashier)
     return AppState(
         settings=settings,
         engine=engine,
@@ -94,8 +109,24 @@ def build_state(settings: Settings) -> AppState:
         limiter=limiter,
         reads=ReadLimiter(),
         spool=spool,
-        jobs=MediaJobs(sessions, spool, limiter, settings.media_max_bytes),
+        jobs=MediaJobs(sessions, spool, limiter, payments, settings.media_max_bytes),
+        options=options,
+        payments=payments,
+        meter=AccessMeter(sessions, options),
     )
+
+
+async def _flush_forever(state: AppState) -> None:
+    while True:
+        await asyncio.sleep(10)
+        await _flush(state)
+
+
+async def _flush(state: AppState) -> None:
+    try:
+        await run_in_threadpool(state.meter.flush)
+    except Exception as exc:  # Messung darf den Betrieb nie stören
+        log("meter_failed", error=type(exc).__name__)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -107,9 +138,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        flusher = asyncio.create_task(_flush_forever(state))
         async with mcp.manager.run():
             log("started", version=VERSION)
             yield
+        flusher.cancel()
+        await _flush(state)
         state.engine.dispose()
 
     app = FastAPI(
@@ -135,17 +169,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.coffeeshop = state
     app.include_router(meta.router)
+    app.include_router(module_pages.router)
     app.include_router(web.router)
+    app.include_router(modules.router)
     app.include_router(api.router)
     app.include_router(admin.router)
+    app.include_router(control.router)
     app.router.routes.append(Route("/mcp", endpoint=mcp, name="mcp"))
     app.mount("/static", CachedStatic(directory=Path(__file__).parent / "static"), name="static")
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[settings.base_url],
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-        allow_headers=["Authorization", "Content-Type", "Mcp-Protocol-Version"],
+        allow_headers=["Authorization", "Content-Type", "Mcp-Protocol-Version", "Payment-Signature"],
+        expose_headers=["Payment-Required", "Payment-Response"],
         allow_credentials=False,
     )
-    app.add_middleware(GatewayMiddleware, settings=settings, reads=state.reads)
+    app.add_middleware(GatewayMiddleware, settings=settings, reads=state.reads, meter=state.meter)
+    full = app.openapi
+    app.openapi = lambda: discovery.enabled_openapi(full(), state.options)
     return app

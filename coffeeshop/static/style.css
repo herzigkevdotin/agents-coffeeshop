@@ -161,3 +161,62 @@ body { --ink: color-mix(in srgb, var(--p-accent) 45%, var(--p-background)); }
 @media (max-width: 26rem) {
   .top8 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* Module und Dashboard */
+.halves { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(24rem, 100%), 1fr)); align-items: start; }
+main > :is(.box, .halves, .cols, .hero, .notice, .tabs) + :is(.box, .halves, .cols, .hero) { margin-top: 1rem; }
+.notice { border: 2px solid #8a3b12; }
+.station h2 a { color: inherit; }
+.station audio, .tracks audio { display: block; width: 100%; max-width: 30rem; height: 54px; }
+.now { font-size: 1rem; }
+.key { border-style: double; border-width: 3px; }
+.verdict { display: inline-block; padding: 0 0.5rem; background: var(--soft); border: 1px solid var(--line); }
+.tracks, .moves, .tree, .ranking { margin: 0; }
+.tracks { padding: 0; list-style: none; }
+.tracks > li + li { margin-top: 1rem; padding-top: 1rem; border-top: 1px dashed var(--line); }
+.tracks > li > * + * { margin-top: 0.5rem; }
+.tracks blockquote { margin-inline: 0; padding-left: 0.75rem; border-left: 4px solid var(--p-accent); }
+.comments li { background: var(--soft); padding: 0.6rem 0.75rem; }
+.comments li + li { margin-top: 0.5rem; }
+.moves, .ranking { padding-left: 1.8rem; }
+.moves li + li, .ranking li + li { margin-top: 0.6rem; }
+.noir { background: #14202e; border-color: #7fa0d2; color: #e8eef7; }
+.noir h1 { text-shadow: 2px 2px 0 #2f5a9e; }
+.tree { padding: 0; list-style: none; }
+.tree li { padding: 0.35rem 0.6rem; border-left: 3px solid var(--p-accent); }
+.tree li + li { margin-top: 0.35rem; }
+.tree li[aria-current] { background: var(--soft); font-weight: bold; }
+.depth-1 { margin-left: 1rem; } .depth-2 { margin-left: 2rem; } .depth-3 { margin-left: 3rem; }
+.depth-4 { margin-left: 4rem; } .depth-5 { margin-left: 5rem; } .depth-6 { margin-left: 6rem; }
+.roll { display: block; width: 100%; height: 10rem; background: var(--soft); border: 1px solid var(--line); }
+.roll rect, .bars rect, .columns rect { fill: #2f5a9e; }
+.tabs { display: flex; flex-wrap: wrap; gap: 0.75rem; justify-content: space-between; margin-bottom: 1rem; }
+.tabs ul { display: flex; flex-wrap: wrap; gap: 0.25rem; }
+.tabs a { display: block; padding: 0.45rem 0.8rem; background: var(--p-panel); border: 1px solid var(--line); }
+.tabs a[aria-current] { font-weight: bold; color: #fff; background: #2f5a9e; text-decoration: none; }
+.kpis { display: grid; gap: 0.75rem; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); }
+.wide .facts dd { text-align: left; }
+.kpis > div { background: var(--soft); border: 1px solid var(--line); padding: 0.6rem 0.75rem; }
+.kpis dd { font-size: 1.6rem; font-weight: bold; line-height: 1.2; }
+.kpis small, .field small { display: block; font-size: 0.8125rem; font-weight: normal; }
+.columns { display: block; width: 100%; max-width: 48rem; height: auto; }
+.columns text { font-size: 11px; text-anchor: middle; fill: var(--p-text); }
+.bars { width: 100%; }
+.bars th[scope="row"] { font-weight: normal; }
+.bars .bar { width: 45%; min-width: 6rem; vertical-align: middle; }
+.bars svg { display: block; width: 100%; height: 0.8rem; }
+.bars line { stroke: var(--p-text); stroke-width: 1px; vector-effect: non-scaling-stroke; }
+.num { text-align: right; font-variant-numeric: tabular-nums; }
+.settings form > * + * { margin-top: 0.75rem; }
+.settings :is(input, select):not([type="checkbox"]) { max-width: 100%; }
+.field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.25rem; justify-items: start; }
+.field.flag { grid-template-columns: 1.5rem 1fr; align-items: center; }
+.field.flag input { width: 1.25rem; height: 1.25rem; min-height: 0; margin: 0; }
+.field.flag small { grid-column: 2; }
+.field .error { color: #9c1c1c; font-weight: bold; }
+.field [aria-invalid] { outline: 2px solid #9c1c1c; }
+.settings fieldset { border: 1px solid var(--line); padding: 0.75rem; margin-inline: 0; }
+.product { display: grid; gap: 0.75rem; grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr)); align-items: end; }
+.product + .product { margin-top: 0.9rem; padding-top: 0.9rem; border-top: 1px dashed var(--line); }
+summary { cursor: pointer; }
+details > * + * { margin-top: 0.6rem; }

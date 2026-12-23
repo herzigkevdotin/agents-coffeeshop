@@ -21,8 +21,12 @@ import media_contract as mc
 
 from .config import Settings
 from .db import make_engine, make_sessionmaker, utcnow
+from .game.engine import close_stale
 from .logs import configure_logging, log
 from .models import AdminSession, Media, RateCounter
+from .options import Options
+from .payments import refund, tidy
+from .research import expire
 from .services import audit
 from .spool import Spool, media_path, read_untrusted, remove_entry
 
@@ -31,11 +35,12 @@ JOB_TIMEOUT = timedelta(minutes=30)
 
 
 class Collector:
-    def __init__(self, sessions: sessionmaker[Session], spool: Spool, media_dir: Path, quarantine: bool):
+    def __init__(self, sessions: sessionmaker[Session], spool: Spool, media_dir: Path, options: Options):
         self._sessions = sessions
         self._spool = spool
         self._media_dir = media_dir.resolve()
-        self._quarantine = quarantine
+        self._options = options
+        sessions.configure(info={"options": options})
 
     def run_once(self) -> int:
         """Übernimmt alle fertigen Ergebnisse und liefert deren Anzahl."""
@@ -94,8 +99,9 @@ class Collector:
                 return False
             if result is None or data is None:
                 media.status, media.reject_code = "rejected", reject
+                refund(db, media.id)
             else:
-                held = media.source == "upload" and self._quarantine
+                held = media.source == "upload" and self._options["quarantine_uploads"]
                 media.status = "quarantined" if held else "published"
                 media.width, media.height = result["width"], result["height"]
                 media.duration_ms = result["duration_ms"]
@@ -108,6 +114,9 @@ class Collector:
         with self._sessions.begin() as db:
             db.execute(delete(RateCounter).where(RateCounter.expires_at < now))
             db.execute(delete(AdminSession).where(AdminSession.expires_at < now))
+            expire(db, self._options["research_days"])
+            tidy(db)
+            close_stale(db)
             gone = db.execute(
                 select(Media.id, Media.kind).where(Media.status == "removed", Media.size_bytes > 0)
             ).all()
@@ -136,7 +145,8 @@ def main() -> None:
     settings = Settings.from_env()
     os.umask(0o007)
     sessions = make_sessionmaker(make_engine(settings.database_url))
-    collector = Collector(sessions, Spool(settings.spool_dir), settings.media_dir, settings.quarantine_uploads)
+    options = Options(sessions, settings)
+    collector = Collector(sessions, Spool(settings.spool_dir), settings.media_dir, options)
     running = True
 
     def stop(*_: object) -> None:

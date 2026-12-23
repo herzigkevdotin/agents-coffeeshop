@@ -20,6 +20,7 @@ import media_contract as mc
 
 from .config import Settings
 from .logs import log
+from .research import SURFACE, AccessMeter, channel_of, client_class
 from .security import ReadLimiter, ip_bucket
 from .state import client_ip
 
@@ -85,7 +86,8 @@ class _BodyTooSlow(HTTPException):
 class GatewayMiddleware:
     """Äußerste Schicht. Jede Antwort, auch Fehler, trägt die Security-Header."""
 
-    def __init__(self, app: ASGIApp, settings: Settings, reads: ReadLimiter):
+    def __init__(self, app: ASGIApp, settings: Settings, reads: ReadLimiter, meter: AccessMeter):
+        self.meter = meter
         self.app = app
         self.settings = settings
         self.reads = reads
@@ -98,15 +100,18 @@ class GatewayMiddleware:
             return
         request_id = uuid.uuid4().hex[:16]
         started = time.monotonic()
-        status = 500
+        status, content_type = 500, ""
         response_started = False
+        path = scope["path"]
+        SURFACE.set("mcp" if path == "/mcp" else "rest" if path.startswith("/api/") else "")
 
         async def send_secured(message: Message) -> None:
-            nonlocal status, response_started
+            nonlocal status, response_started, content_type
             if message["type"] == "http.response.start":
                 response_started = True
                 status = message["status"]
                 headers = MutableHeaders(scope=message)
+                content_type = headers.get("content-type", "")
                 for name, value in SECURITY_HEADERS.items():
                     headers[name] = value
                 if self.settings.base_url.startswith("https://"):
@@ -164,15 +169,30 @@ class GatewayMiddleware:
             for slot in slots:
                 if self.open[slot] <= 0:
                     del self.open[slot]
-            route = scope.get("route")
-            log(
-                "request",
-                request_id=request_id,
-                method=request.method if request.method in _METHODS else "OTHER",
-                route="/mcp" if scope["path"] == "/mcp" else getattr(route, "path", "unmatched"),
-                status=status,
-                ms=int((time.monotonic() - started) * 1000),
+            route = (
+                f"/mcp {scope.get('coffeeshop.tool', '')}".strip()
+                if path == "/mcp"
+                else getattr(scope.get("route"), "path", "unmatched")
             )
+            ms = int((time.monotonic() - started) * 1000)
+            method = request.method if request.method in _METHODS else "OTHER"
+            log("request", request_id=request_id, method=method, route=route, status=status, ms=ms)
+            self._measure(request, method, route, status, content_type, ms)
+
+    def _measure(
+        self, request: Request, method: str, route: str, status: int, content_type: str, ms: int
+    ) -> None:
+        """Zählt den Zugriff. Die Browserkennung wird sofort zu einer groben Klasse."""
+        if route in ("/healthz", "unmatched", "/static") or route.startswith("/admin"):
+            return
+        channel = channel_of(request.url.path, content_type)
+        identity = request.scope.get("coffeeshop.identity", "anonymous")
+        self.meter.hit(channel, client_class(request.headers.get("user-agent")), identity, route, status)
+        agent = request.scope.get("coffeeshop.agent")
+        if agent is not None and channel == "rest":
+            outcome = "ok" if status < 400 else request.scope.get("coffeeshop.outcome", f"http_{status}")
+            name = getattr(request.scope.get("route"), "operation_id", None) or f"{method} {route}"
+            self.meter.call("rest", agent.id, name, outcome, ms)
 
     def _busy(self, request: Request, slots: list[str]) -> Response | None:
         if request.url.path == "/healthz":

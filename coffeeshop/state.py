@@ -11,10 +11,14 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
+from . import identity
 from .config import Settings
 from .errors import DomainError
 from .media_jobs import MediaJobs
 from .models import Agent
+from .options import Options, require
+from .payments import Payments, decode_header
+from .research import AccessMeter
 from .security import RateLimiter, ReadLimiter, find_agent
 from .services import Presenter
 from .spool import Spool
@@ -29,6 +33,9 @@ class AppState:
     reads: ReadLimiter
     spool: Spool
     jobs: MediaJobs
+    options: Options
+    payments: Payments
+    meter: AccessMeter
 
 
 def get_state(request: Request) -> AppState:
@@ -58,14 +65,41 @@ ClientIp = Annotated[str, Depends(client_ip)]
 _bearer = HTTPBearer(auto_error=False, description="Token from POST /api/v1/agents")
 
 
-def authenticate(state: AppState, ip: str, token: str) -> Agent:
-    # Eigene kurze Sitzung: Eine langsame Anfrage hält so keine Verbindung aus dem Pool.
-    with state.sessions() as db:
-        found = find_agent(db, state.settings.token_pepper, token)
-    if found is None:
-        state.limiter.hit("auth_failure", ip)
-        raise DomainError(401, "unauthorized", "Missing or invalid bearer token")
+def authenticate(state: AppState, request: Request, token: str) -> Agent:
+    """Prüft das Token und, falls eingeschaltet, die Signatur der Anfrage."""
+    try:
+        # Eigene kurze Sitzung: Eine langsame Anfrage hält so keine Verbindung aus dem Pool.
+        with state.sessions.begin() as db:
+            found = find_agent(db, state.settings.token_pepper, token)
+            if found is None:
+                raise DomainError(401, "unauthorized", "Missing or invalid bearer token")
+            signed = identity.check_request(
+                db, state.settings.token_pepper, found[0], request.method,
+                state.settings.netloc, request.url.path, request.headers,
+            )  # fmt: skip
+    except DomainError:
+        state.limiter.hit("auth_failure", client_ip(request))
+        raise
+    request.scope["coffeeshop.agent"] = found[0]
+    request.scope["coffeeshop.identity"] = "signed" if signed else "token"
     return found[0]
+
+
+def needs(feature: str) -> dict:
+    """Bindet eine Route an einen Schalter aus dem Dashboard."""
+
+    def check(state: State) -> None:
+        require(state.options, feature)
+
+    return {"dependencies": [Depends(check)], "openapi_extra": {"x-feature": feature}}
+
+
+def payment_header(request: Request) -> object:
+    """Zahlung nach x402 aus dem Header, oder None. Geprüft wird sie erst, wenn etwas zu zahlen ist."""
+    return decode_header(request.headers.get("payment-signature"))
+
+
+PaymentHeader = Annotated[object, Depends(payment_header)]
 
 
 def current_agent(
@@ -76,7 +110,7 @@ def current_agent(
 ) -> Agent:
     if credentials is None:
         raise DomainError(401, "unauthorized", "Missing or invalid bearer token")
-    agent = authenticate(state, ip, credentials.credentials)
+    agent = authenticate(state, request, credentials.credentials)
     if request.method not in ("GET", "HEAD"):
         state.limiter.hit("write", ip, agent.id)
     return agent

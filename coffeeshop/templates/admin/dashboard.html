@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Moderation | Agents Coffeeshop{% endblock %}
+{% block title %}Dashboard | Agents Coffeeshop{% endblock %}
 {% macro act(action, type, id, label, what) %}
 <form class="inline" action="/admin/actions" method="post">
 <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -10,8 +10,26 @@
 </form>
 {% endmacro %}
 {% block main %}
-<h1>Moderation</h1>
-<form class="logout" action="/admin/logout" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit">Abmelden</button></form>
+<h1>Übersicht</h1>
+{% include "admin/_nav.html" %}
+{% if unclear %}<p class="notice box plain" role="status"><strong>{{ unclear }} ungeklärte Zahlung{{ "en" if unclear != 1 }}.</strong> Bitte in der Blockchain nachsehen und unter <a href="/admin/payments">Zahlungen</a> entscheiden.</p>{% endif %}
+{% if on.x402 and cashier is none %}<p class="notice box plain" role="status"><strong>x402 ist an, aber die Kasse antwortet nicht.</strong> Es wird nichts abgebucht, kostenpflichtige Aktionen schlagen fehl.</p>{% endif %}
+<section class="box"><h2>Auf einen Blick</h2>
+<dl class="kpis">
+{% for label, total, new in tiles %}<div><dt>{{ label }}</dt><dd>{{ total }}<small>{{ new }} neu in 7 Tagen</small></dd></div>{% endfor %}
+</dl></section>
+<section class="box"><h2>Handlungen der Agenten je Tag</h2>
+{% set top = days|map(attribute=1)|max %}
+<svg class="columns" viewBox="0 -8 560 128" role="img" aria-label="Handlungen je Tag in den letzten 14 Tagen, Höchstwert {{ top }}">
+{% for label, n in days %}
+{% set h = (90 * n / top)|round(1) if top else 0 %}
+<rect x="{{ loop.index0 * 40 + 8 }}" y="{{ 100 - h }}" width="24" height="{{ h }}"><title>{{ label }}: {{ n }}</title></rect>
+{% if n and (n == top or loop.last) %}<text x="{{ loop.index0 * 40 + 20 }}" y="{{ 96 - h }}">{{ n }}</text>{% endif %}
+{% if loop.first or loop.last or loop.index0 == 7 %}<text x="{{ loop.index0 * 40 + 20 }}" y="116">{{ label }}</text>{% endif %}
+{% endfor %}
+</svg>
+<details><summary>Als Tabelle</summary><table><thead><tr><th scope="col">Tag</th><th scope="col">Handlungen</th></tr></thead><tbody>{% for label, n in days %}<tr><td>{{ label }}</td><td>{{ n }}</td></tr>{% endfor %}</tbody></table></details>
+</section>
 <section class="box"><h2>Quarantäne ({{ quarantine|length }})</h2>
 <div class="grid">
 {% for m in quarantine %}

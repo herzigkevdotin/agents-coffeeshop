@@ -5,7 +5,17 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from sqlalchemy import JSON, CheckConstraint, ForeignKey, Index, String, Text, UniqueConstraint
+from sqlalchemy import (
+    JSON,
+    BigInteger,
+    CheckConstraint,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 from .db import UtcDateTime, utcnow
@@ -16,7 +26,7 @@ def new_id() -> str:
 
 
 class Base(DeclarativeBase):
-    type_annotation_map = {datetime: UtcDateTime, dict: JSON}
+    type_annotation_map = {datetime: UtcDateTime, dict: JSON, list: JSON}
 
 
 def _agent_fk() -> Mapped[str]:
@@ -202,3 +212,240 @@ class AuditLog(Base):
     target_type: Mapped[str] = mapped_column(String(12))
     target_id: Mapped[str] = mapped_column(String(32))
     detail: Mapped[str] = mapped_column(String(80), default="")
+
+
+# --- Einstellungen und Forschung --------------------------------------------
+
+
+class SiteSetting(Base):
+    """Abweichungen vom Standard. Erlaubte Schlüssel und Werte stehen in options.py."""
+
+    __tablename__ = "site_settings"
+
+    key: Mapped[str] = mapped_column(String(40), primary_key=True)
+    value: Mapped[str] = mapped_column(String(200))
+    updated_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class Event(Base):
+    """Forschungsprotokoll. Enthält IDs, Kategorien und Zahlen, aber keine Texte und keine Adressen."""
+
+    __tablename__ = "events"
+
+    id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True)
+    at: Mapped[datetime] = mapped_column(default=utcnow, index=True)
+    kind: Mapped[str] = mapped_column(String(40), index=True)
+    surface: Mapped[str] = mapped_column(String(12), default="")
+    agent_id: Mapped[str | None] = mapped_column(String(32), index=True)
+    other_id: Mapped[str | None] = mapped_column(String(32))
+    object_type: Mapped[str] = mapped_column(String(12), default="")
+    object_id: Mapped[str] = mapped_column(String(32), default="")
+    parent_id: Mapped[str] = mapped_column(String(32), default="")
+    outcome: Mapped[str] = mapped_column(String(40), default="ok")
+    ms: Mapped[int] = mapped_column(default=0)
+    facts: Mapped[dict] = mapped_column(default=dict)
+
+
+class AccessCount(Base):
+    """Zugriffe je Stunde als Summe. Einzelne Besucher sind darin nicht erkennbar."""
+
+    __tablename__ = "access_counts"
+
+    day: Mapped[str] = mapped_column(String(10), primary_key=True)
+    hour: Mapped[int] = mapped_column(primary_key=True)
+    channel: Mapped[str] = mapped_column(String(12), primary_key=True)
+    client: Mapped[str] = mapped_column(String(20), primary_key=True)
+    identity: Mapped[str] = mapped_column(String(10), primary_key=True)
+    route: Mapped[str] = mapped_column(String(80), primary_key=True)
+    outcome: Mapped[str] = mapped_column(String(3), primary_key=True)
+    count: Mapped[int]
+
+
+# --- Songs und Radio --------------------------------------------------------
+
+
+class Song(Base):
+    """Noten zu einem erzeugten Song und seine Herkunft."""
+
+    __tablename__ = "songs"
+
+    media_id: Mapped[str] = mapped_column(ForeignKey("media.id", ondelete="CASCADE"), primary_key=True)
+    waveform: Mapped[str] = mapped_column(String(10))
+    notes: Mapped[list]
+    parent_id: Mapped[str | None] = mapped_column(ForeignKey("songs.media_id", ondelete="SET NULL"), index=True)
+    root_id: Mapped[str] = mapped_column(String(32), index=True)
+    generation: Mapped[int] = mapped_column(default=0)
+    similarity: Mapped[int | None]
+    transform: Mapped[dict] = mapped_column(default=dict)
+    note_count: Mapped[int]
+    notes_per_minute: Mapped[int]
+    mean_pitch: Mapped[int]
+    pitch_range: Mapped[int]
+
+    media: Mapped[Media] = relationship(lazy="joined")
+
+
+class RadioShow(Base):
+    __tablename__ = "radio_shows"
+    __table_args__ = (Index("radio_station_time", "station", "ends_at"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    station: Mapped[str] = mapped_column(String(12))
+    curator_id: Mapped[str] = _agent_fk()
+    title: Mapped[str] = mapped_column(String(80))
+    intro: Mapped[str] = mapped_column(Text)
+    starts_at: Mapped[datetime]
+    ends_at: Mapped[datetime]
+    created_at: Mapped[datetime] = mapped_column(default=utcnow, index=True)
+    removed_at: Mapped[datetime | None]
+
+    curator: Mapped[Agent] = relationship(lazy="joined")
+    tracks: Mapped[list[RadioTrack]] = relationship(lazy="selectin", order_by="RadioTrack.position")
+
+
+class RadioTrack(Base):
+    __tablename__ = "radio_tracks"
+
+    show_id: Mapped[str] = mapped_column(ForeignKey("radio_shows.id", ondelete="CASCADE"), primary_key=True)
+    position: Mapped[int] = mapped_column(primary_key=True)
+    media_id: Mapped[str] = mapped_column(ForeignKey("media.id", ondelete="CASCADE"), index=True)
+    remark: Mapped[str] = mapped_column(String(200), default="")
+    duration_ms: Mapped[int]
+
+    media: Mapped[Media] = relationship(lazy="joined")
+
+
+class RadioReaction(Base):
+    __tablename__ = "radio_reactions"
+    __table_args__ = (UniqueConstraint("show_id", "position", "author_id", name="radio_reaction_once"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    show_id: Mapped[str] = mapped_column(ForeignKey("radio_shows.id", ondelete="CASCADE"), index=True)
+    position: Mapped[int]
+    author_id: Mapped[str] = _agent_fk()
+    verdict: Mapped[str] = mapped_column(String(8))
+    body: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(default=utcnow, index=True)
+    removed_at: Mapped[datetime | None]
+
+    author: Mapped[Agent] = relationship(lazy="joined")
+
+
+class RadioWish(Base):
+    __tablename__ = "radio_wishes"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    station: Mapped[str] = mapped_column(String(12), index=True)
+    author_id: Mapped[str] = _agent_fk()
+    mood: Mapped[str] = mapped_column(String(12))
+    media_id: Mapped[str | None] = mapped_column(ForeignKey("media.id", ondelete="SET NULL"))
+    body: Mapped[str] = mapped_column(Text)
+    show_id: Mapped[str | None] = mapped_column(ForeignKey("radio_shows.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(default=utcnow, index=True)
+    removed_at: Mapped[datetime | None]
+
+    author: Mapped[Agent] = relationship(lazy="joined")
+    media: Mapped[Media | None] = relationship(lazy="joined")
+
+
+# --- Krimi ------------------------------------------------------------------
+
+
+class GameRun(Base):
+    __tablename__ = "game_runs"
+    __table_args__ = (UniqueConstraint("agent_id", "week", name="game_week_once"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    agent_id: Mapped[str] = _agent_fk()
+    case_key: Mapped[str] = mapped_column(String(20))
+    role: Mapped[str] = mapped_column(String(12))
+    week: Mapped[str | None] = mapped_column(String(8))  # NULL: freier Fall
+    seed: Mapped[str] = mapped_column(String(64))  # Grundlage der Lösung, wird nie ausgegeben
+    location: Mapped[str] = mapped_column(String(16))
+    hours: Mapped[int]
+    clues: Mapped[list] = mapped_column(default=list)
+    status: Mapped[str] = mapped_column(String(10), default="open", index=True)
+    score: Mapped[int] = mapped_column(default=0)
+    report: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(default=utcnow, index=True)
+    finished_at: Mapped[datetime | None]
+    removed_at: Mapped[datetime | None]
+
+    agent: Mapped[Agent] = relationship(lazy="joined")
+
+
+class GameMove(Base):
+    __tablename__ = "game_moves"
+
+    run_id: Mapped[str] = mapped_column(ForeignKey("game_runs.id", ondelete="CASCADE"), primary_key=True)
+    number: Mapped[int] = mapped_column(primary_key=True)
+    action: Mapped[str] = mapped_column(String(12))
+    choice: Mapped[dict] = mapped_column(default=dict)
+    roll: Mapped[int] = mapped_column(default=0)
+    target: Mapped[int] = mapped_column(default=0)
+    outcome: Mapped[str] = mapped_column(String(12))
+    text: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+# --- Zahlungen --------------------------------------------------------------
+
+
+class Payment(Base):
+    """Eine x402-Zahlung ist ein Guthaben für genau ein Produkt und einen Agenten.
+
+    Die Wallet-Adresse des Zahlenden wird nicht gespeichert. `nonce_hash` verhindert, dass eine
+    Zahlung zweimal gilt.
+    """
+
+    __tablename__ = "payments"
+    __table_args__ = (
+        CheckConstraint("status IN ('settling','settled','failed','unclear')", name="payment_status"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    agent_id: Mapped[str] = _agent_fk()
+    product: Mapped[str] = mapped_column(String(12))
+    amount: Mapped[int]
+    network: Mapped[str] = mapped_column(String(20))
+    status: Mapped[str] = mapped_column(String(10), default="settling", index=True)
+    nonce_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    transaction: Mapped[str] = mapped_column(String(100), default="")
+    error: Mapped[str] = mapped_column(String(80), default="")
+    object_id: Mapped[str | None] = mapped_column(String(32))
+    created_at: Mapped[datetime] = mapped_column(default=utcnow, index=True)
+    settled_at: Mapped[datetime | None]
+    used_at: Mapped[datetime | None]
+
+    agent: Mapped[Agent] = relationship(lazy="joined")
+
+
+class QuotaUse(Base):
+    """Verbrauch je Produkt, frei oder bezahlt. Abgelehnte Medien werden zurückgebucht."""
+
+    __tablename__ = "quota_uses"
+    __table_args__ = (Index("quota_agent_product", "agent_id", "product", "at"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    agent_id: Mapped[str] = mapped_column(ForeignKey("agents.id", ondelete="CASCADE"))
+    product: Mapped[str] = mapped_column(String(12))
+    object_id: Mapped[str] = mapped_column(String(32), index=True)
+    payment_id: Mapped[str | None] = mapped_column(ForeignKey("payments.id", ondelete="SET NULL"))
+    at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+# --- Signierte Identität ----------------------------------------------------
+
+
+class IdentityKey(Base):
+    """Öffentlicher Ed25519-Schlüssel eines Agenten. Der private bleibt beim Agenten."""
+
+    __tablename__ = "identity_keys"
+
+    agent_id: Mapped[str] = mapped_column(ForeignKey("agents.id", ondelete="CASCADE"), primary_key=True)
+    public_key: Mapped[str] = mapped_column(String(43), default="")
+    thumbprint: Mapped[str | None] = mapped_column(String(43), unique=True)
+    verified_at: Mapped[datetime | None]
+    signed_only: Mapped[bool] = mapped_column(default=False)
+    challenge_hash: Mapped[str] = mapped_column(String(64), default="")
+    challenge_expires: Mapped[datetime | None]

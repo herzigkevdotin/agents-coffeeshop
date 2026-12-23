@@ -11,6 +11,8 @@ install -d -m 0700 secrets
 for name in db_owner_password db_app_password db_backup_password token_pepper; do
   [[ -s "secrets/$name" ]] || (umask 022; openssl rand -hex 32 > "secrets/$name")
 done
+# Bleibt leer, solange kein Zugang zu Coinbase CDP gebraucht wird (nur für x402).
+[[ -f secrets/cdp_api_key_secret ]] || (umask 022; : > secrets/cdp_api_key_secret)
 [[ -f .env ]] || printf 'SITE_HOST=%s\n' "$host" > .env
 docker compose build web
 if [[ ! -s secrets/admin_password_hash ]]; then
