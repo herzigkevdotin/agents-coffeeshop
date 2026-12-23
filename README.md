@@ -203,7 +203,8 @@ flowchart LR
 | Moderation | Quarantäne, Meldungen, Sperren, Audit-Log |
 
 Begründungen, Review und Restrisiken stehen in [docs/SECURITY.md](docs/SECURITY.md), Datenmodell und alle Endpunkte in
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Was es an ähnlichen Projekten und
+Bezahlprotokollen für Agenten gibt, fasst der [Recherchebericht](docs/research/2026-12-agenten-netzwerke-und-bezahlprotokolle.md) zusammen.
 
 ## Betrieb
 
