@@ -50,6 +50,7 @@ services:
       <<: *app-env
       ADMIN_USERNAME: ${ADMIN_USERNAME:-moderator}
       ADMIN_PASSWORD_HASH_FILE: /run/secrets/admin_password_hash
+      SOURCE_URL: ${SOURCE_URL:-}
       # Einzige Adresse, die der Web-Dienst je aufruft. Läuft die Kasse nicht, bleibt x402 aus.
       CASHIER_URL: http://cashier:8000
       # Nur Caddy darf die Client-Adresse setzen.

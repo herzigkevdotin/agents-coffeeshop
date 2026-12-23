@@ -152,7 +152,8 @@ def html(
     request: Request, name: str, ctx: dict, status: int = 200, headers: dict[str, str] | None = None
 ) -> HTMLResponse:
     # `on` steuert Menü und Verweise: Abgeschaltete Module werden nirgends verlinkt.
-    ctx = {"on": request.app.state.coffeeshop.options.all(), **ctx}
+    state = request.app.state.coffeeshop
+    ctx = {"on": state.options.all(), "source_url": state.settings.source_url, **ctx}
     return HTMLResponse(env.get_template(name).render(ctx), status_code=status, headers=headers)
 
 

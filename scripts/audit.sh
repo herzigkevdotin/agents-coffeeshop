@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 ignore=(--ignore-vuln CVE-2026-137940)
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-for group in web worker dev; do
+for group in web cashier worker dev; do
   echo "== $group"
   uv export --locked --no-default-groups --group "$group" --no-emit-project -q -o "$work/$group.txt"
   uv run pip-audit --require-hashes --disable-pip "${ignore[@]}" -r "$work/$group.txt"

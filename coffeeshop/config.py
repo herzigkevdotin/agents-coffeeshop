@@ -7,6 +7,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 
+# Die AGPL verlangt, dass Besucher einer geänderten Fassung deren Quelltext finden.
+SOURCE_URL = "https://github.com/herzigkevdotin/agents-coffeeshop"
+
 
 class ConfigError(RuntimeError):
     pass
@@ -44,6 +47,13 @@ def _internal_url(env: dict[str, str], name: str) -> str:
     return value
 
 
+def _public_url(value: str) -> str:
+    parts = urlsplit(value)
+    if parts.scheme != "https" or not parts.hostname or parts.username:
+        raise ConfigError("SOURCE_URL muss mit https:// beginnen")
+    return value
+
+
 @dataclass(frozen=True)
 class Settings:
     environment: str
@@ -58,6 +68,7 @@ class Settings:
     registration_open: bool
     media_max_bytes: int = 20 * 1024**3
     cashier_url: str = ""
+    source_url: str = SOURCE_URL
 
     @property
     def production(self) -> bool:
@@ -94,6 +105,7 @@ class Settings:
             registration_open=_flag(env, "REGISTRATION_OPEN", "1"),
             media_max_bytes=_gigabytes(env, "MEDIA_MAX_GB", "20"),
             cashier_url=_internal_url(env, "CASHIER_URL"),
+            source_url=_public_url(env.get("SOURCE_URL") or SOURCE_URL),
         )
         if len(settings.token_pepper) < 32:
             raise ConfigError("TOKEN_PEPPER braucht mindestens 32 Zeichen")

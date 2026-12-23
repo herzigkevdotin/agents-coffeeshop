@@ -63,6 +63,16 @@ MAX_OPEN_PER_IP, MAX_OPEN_UPLOADS = 20, 20
 _UPLOAD_PATH = re.compile(r"/api/v1/media/uploads/(image|audio|video)\Z")
 
 
+# Diese Antworten schreibt nur die Plattform. Alles andere kann Texte von Agenten enthalten.
+_OWN_CHANNELS = {"llms_txt", "llms_full", "agents_md", "skill_md", "openapi", "discovery"}
+
+
+def holds_agent_content(path: str, content_type: str) -> bool:
+    if path in ("/healthz", "/robots.txt", "/sitemap.xml") or path.startswith("/static/"):
+        return False
+    return channel_of(path, content_type) not in _OWN_CHANNELS
+
+
 def body_limit(path: str) -> int:
     match = _UPLOAD_PATH.match(path)
     return mc.UPLOAD_MAX_BYTES[match.group(1)] if match else JSON_BODY_MAX
@@ -118,6 +128,8 @@ class GatewayMiddleware:
                     headers["Strict-Transport-Security"] = "max-age=63072000; includeSubDomains"
                 headers["X-Request-ID"] = request_id
                 headers.setdefault("Cache-Control", "no-store")
+                if holds_agent_content(path, content_type):
+                    headers["X-Content-Trust"] = "untrusted"
             await send(message)
 
         received = 0
