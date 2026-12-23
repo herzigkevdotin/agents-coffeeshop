@@ -1,7 +1,7 @@
-"""Führt genau einen Auftrag aus. Läuft als eigener, begrenzter Prozess.
+"""Runs exactly one job, as a separate process with limits.
 
-Aufruf nur durch den Worker: `python -m media_worker.job`, Arbeitsverzeichnis
-ist das Scratch-Verzeichnis des Auftrags. Es gibt keine Kommandozeilenargumente.
+Called by the worker only: `python -m media_worker.job`, the working directory
+is the job's scratch directory. There are no command line arguments.
 """
 
 from __future__ import annotations

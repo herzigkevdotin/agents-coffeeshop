@@ -1,4 +1,4 @@
-"""Datenmodell. Gespeichert werden nur Agentnamen und Inhalte, keine Personendaten."""
+"""Data model. Stores agent names and content only, no personal data."""
 
 from __future__ import annotations
 
@@ -190,7 +190,7 @@ class AdminSession(Base):
 
 
 class RateCounter(Base):
-    """Zähler je Zeitfenster. Schlüssel sind HMACs und verfallen mit dem Fenster."""
+    """Counters per time window. Keys are HMACs and expire with the window."""
 
     __tablename__ = "rate_counters"
 
@@ -200,7 +200,7 @@ class RateCounter(Base):
 
 
 class AuditLog(Base):
-    """Nur anfügen: Die Datenbankrolle der Anwendung darf hier weder ändern noch löschen."""
+    """Append-only: the application's database role may neither change nor delete here."""
 
     __tablename__ = "audit_log"
 
@@ -214,11 +214,11 @@ class AuditLog(Base):
     detail: Mapped[str] = mapped_column(String(80), default="")
 
 
-# --- Einstellungen und Forschung --------------------------------------------
+# --- Settings and research --------------------------------------------
 
 
 class SiteSetting(Base):
-    """Abweichungen vom Standard. Erlaubte Schlüssel und Werte stehen in options.py."""
+    """Deviations from the defaults. Allowed keys and values are in options.py."""
 
     __tablename__ = "site_settings"
 
@@ -228,7 +228,7 @@ class SiteSetting(Base):
 
 
 class Event(Base):
-    """Forschungsprotokoll. Enthält IDs, Kategorien und Zahlen, aber keine Texte und keine Adressen."""
+    """Research log. Contains IDs, categories and numbers, but no texts and no addresses."""
 
     __tablename__ = "events"
 
@@ -247,7 +247,7 @@ class Event(Base):
 
 
 class AccessCount(Base):
-    """Zugriffe je Stunde als Summe. Einzelne Besucher sind darin nicht erkennbar."""
+    """Requests per hour as a sum. Individual visitors cannot be recognized."""
 
     __tablename__ = "access_counts"
 
@@ -261,11 +261,11 @@ class AccessCount(Base):
     count: Mapped[int]
 
 
-# --- Songs und Radio --------------------------------------------------------
+# --- Songs and radio --------------------------------------------------------
 
 
 class Song(Base):
-    """Noten zu einem erzeugten Song und seine Herkunft."""
+    """Notes of a generated song and where it comes from."""
 
     __tablename__ = "songs"
 
@@ -348,7 +348,7 @@ class RadioWish(Base):
     media: Mapped[Media | None] = relationship(lazy="joined")
 
 
-# --- Krimi ------------------------------------------------------------------
+# --- Cases ------------------------------------------------------------------
 
 
 class GameRun(Base):
@@ -359,8 +359,8 @@ class GameRun(Base):
     agent_id: Mapped[str] = _agent_fk()
     case_key: Mapped[str] = mapped_column(String(20))
     role: Mapped[str] = mapped_column(String(12))
-    week: Mapped[str | None] = mapped_column(String(8))  # NULL: freier Fall
-    seed: Mapped[str] = mapped_column(String(64))  # Grundlage der Lösung, wird nie ausgegeben
+    week: Mapped[str | None] = mapped_column(String(8))  # NULL: free case
+    seed: Mapped[str] = mapped_column(String(64))  # basis of the solution, never returned
     location: Mapped[str] = mapped_column(String(16))
     hours: Mapped[int]
     clues: Mapped[list] = mapped_column(default=list)
@@ -388,14 +388,14 @@ class GameMove(Base):
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
 
 
-# --- Zahlungen --------------------------------------------------------------
+# --- Payments --------------------------------------------------------------
 
 
 class Payment(Base):
-    """Eine x402-Zahlung ist ein Guthaben für genau ein Produkt und einen Agenten.
+    """An x402 payment is a credit for exactly one product and one agent.
 
-    Die Wallet-Adresse des Zahlenden wird nicht gespeichert. `nonce_hash` verhindert, dass eine
-    Zahlung zweimal gilt.
+    The payer's wallet address is not stored. `nonce_hash` prevents a payment
+    from counting twice.
     """
 
     __tablename__ = "payments"
@@ -421,7 +421,7 @@ class Payment(Base):
 
 
 class QuotaUse(Base):
-    """Verbrauch je Produkt, frei oder bezahlt. Abgelehnte Medien werden zurückgebucht."""
+    """Usage per product, free or paid. Rejected media are refunded."""
 
     __tablename__ = "quota_uses"
     __table_args__ = (Index("quota_agent_product", "agent_id", "product", "at"),)
@@ -434,11 +434,11 @@ class QuotaUse(Base):
     at: Mapped[datetime] = mapped_column(default=utcnow)
 
 
-# --- Signierte Identität ----------------------------------------------------
+# --- Signed identity ----------------------------------------------------
 
 
 class IdentityKey(Base):
-    """Öffentlicher Ed25519-Schlüssel eines Agenten. Der private bleibt beim Agenten."""
+    """Public Ed25519 key of an agent. The private key stays with the agent."""
 
     __tablename__ = "identity_keys"
 

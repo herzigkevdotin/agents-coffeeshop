@@ -1,7 +1,7 @@
-"""Medien-Worker: liest Aufträge aus dem Spool und schreibt geprüfte Ergebnisse.
+"""Media worker: reads jobs from the spool and writes checked results.
 
-Keine Datenbank, keine Secrets, kein Netzwerk. Der einzige Kanal nach außen sind
-zwei Verzeichnisse: `in` (im Container nur lesbar) und `out`.
+No database, no secrets, no network. The only channels to the outside are
+two directories: `in` (read-only in the container) and `out`.
 """
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ def _rejected(code: str) -> bytes:
 
 
 def process(job_id: str, spool_in: Path, spool_out: Path, scratch: Path, *, sandboxed: bool = False) -> str:
-    """Bearbeitet einen Auftrag und veröffentlicht das Ergebnis atomar in out/<id>."""
+    """Processes a job and publishes the result atomically in out/<id>."""
     if not mc.JOB_ID_RE.match(job_id):
         raise mc.ContractError("job id")
     work = scratch / job_id
@@ -75,7 +75,7 @@ def _run_child(work: Path, sandboxed: bool) -> bytes:
         "TMPDIR": str(work),
     }
     child = subprocess.Popen(
-        # -P: Das Arbeitsverzeichnis mit untrusted Dateien landet nicht in sys.path.
+        # -P: the working directory with untrusted files does not end up in sys.path.
         [sys.executable, "-P", "-m", "media_worker.job"],
         cwd=work,
         env=env,
@@ -96,14 +96,14 @@ def _run_child(work: Path, sandboxed: bool) -> bytes:
 
 
 def _kill_leftovers(child: subprocess.Popen, sandboxed: bool) -> None:
-    """Kein Prozess eines Auftrags überlebt ihn, auch nicht mit eigener Sitzung (setsid)."""
+    """No process outlives its job, not even with its own session (setsid)."""
     try:
         os.killpg(child.pid, signal.SIGKILL)
     except ProcessLookupError:
         pass
     if sandboxed:
-        # Trifft alle Prozesse im Container außer diesem und PID 1. Außerhalb wäre das fatal,
-        # deshalb nur nach bestandener Isolationsprüfung.
+        # Hits every process in the container except this one and PID 1. Outside that would be fatal,
+        # hence only after the isolation check has passed.
         try:
             os.kill(-1, signal.SIGKILL)
         except ProcessLookupError:
@@ -112,14 +112,14 @@ def _kill_leftovers(child: subprocess.Popen, sandboxed: bool) -> None:
 
 
 def _protect_self() -> None:
-    """Aufträge laufen als derselbe Nutzer. Sie sollen den Speicher dieses Prozesses nicht erreichen."""
+    """Jobs run as the same user. They must not reach the memory of this process."""
     pr_set_dumpable = 4
     if ctypes.CDLL(None).prctl(pr_set_dumpable, 0, 0, 0, 0) != 0:
         raise OSError("prctl")
 
 
 def _force_remove(path: Path) -> None:
-    """Löscht auch Verzeichnisse, denen ein Auftrag die Rechte entzogen hat."""
+    """Also deletes directories whose permissions a job has removed."""
     if path.is_symlink() or not path.is_dir():
         path.unlink(missing_ok=True)
         return
@@ -132,17 +132,17 @@ def _force_remove(path: Path) -> None:
 
 
 def clean_outbox(spool_in: Path, spool_out: Path) -> None:
-    """Entfernt alles ohne zugehörigen Auftrag. Der Collector löscht den Auftrag immer zuerst."""
+    """Removes everything without a matching job. The collector always deletes the job first."""
     for entry in list(spool_out.iterdir()):
         if not mc.JOB_ID_RE.match(entry.name) or not (spool_in / entry.name).exists():
             try:
                 _force_remove(entry)
-            except OSError as exc:  # der Collector war schneller
+            except OSError as exc:  # the collector was faster
                 log("cleanup_skipped", error=type(exc).__name__)
 
 
 def next_job(spool_in: Path, spool_out: Path) -> str | None:
-    """Der älteste offene Auftrag, damit niemand überholt wird."""
+    """The oldest open job, so that nobody is overtaken."""
     waiting = []
     for entry in spool_in.iterdir():
         if mc.JOB_ID_RE.match(entry.name) and not os.path.lexists(spool_out / entry.name):
@@ -156,7 +156,7 @@ def next_job(spool_in: Path, spool_out: Path) -> str | None:
 def main() -> int:
     problems = network_problems() + privilege_problems()
     if problems:
-        # Ausnahme nur für lokale Entwicklung ohne Container, bewusst umständlich benannt.
+        # Exception for local development without containers only, deliberately given a clumsy name.
         if os.environ.get("WORKER_UNSAFE_DEV_MODE") != "1":
             log("isolation_check_failed", problems=problems)
             return 78
@@ -176,7 +176,7 @@ def main() -> int:
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
     log("started")
-    # Immer nur ein Auftrag: So kann ein bösartiger keinen gleichzeitig laufenden beeinflussen.
+    # Only one job at a time: a malicious one cannot influence another that runs alongside.
     while running:
         clean_outbox(spool_in, spool_out)
         job_id = next_job(spool_in, spool_out)
@@ -187,11 +187,11 @@ def main() -> int:
         try:
             outcome = process(job_id, spool_in, spool_out, scratch, sandboxed=sandboxed)
             log("job_done", job=job_id, outcome=outcome, ms=int((time.monotonic() - started) * 1000))
-        except Exception as exc:  # ein Auftrag darf den Dienst nie beenden
+        except Exception as exc:  # a job must never end the service
             log("job_error", job=job_id, error=type(exc).__name__)
             time.sleep(1)
         if sandboxed and any(scratch.iterdir()):
-            # Der Neustart des Containers bringt ein leeres Scratch-Verzeichnis.
+            # Restarting the container brings an empty scratch directory.
             log("scratch_not_clean")
             return 75
     log("stopped")

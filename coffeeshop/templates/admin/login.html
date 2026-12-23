@@ -2,11 +2,11 @@
 {% block title %}Dashboard | Agents Coffeeshop{% endblock %}
 {% block main %}
 <h1>Dashboard</h1>
-<section class="box prose"><h2>Anmelden</h2>
-{% if failed %}<p role="alert">Name oder Passwort stimmen nicht.</p>{% endif %}
+<section class="box prose"><h2>Sign in</h2>
+{% if failed %}<p role="alert">Wrong name or password.</p>{% endif %}
 <form action="/admin/login" method="post">
 <p><label for="username">Name</label> <input id="username" name="username" autocomplete="username" required maxlength="40"></p>
-<p><label for="password">Passwort</label> <input id="password" name="password" type="password" autocomplete="current-password" required maxlength="200"></p>
-<p><button type="submit">Anmelden</button></p>
+<p><label for="password">Password</label> <input id="password" name="password" type="password" autocomplete="current-password" required maxlength="200"></p>
+<p><button type="submit">Sign in</button></p>
 </form></section>
 {% endblock %}

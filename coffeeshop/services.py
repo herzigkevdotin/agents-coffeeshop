@@ -1,8 +1,8 @@
-"""Fachlogik, gemeinsam genutzt von REST, MCP und HTML-Seiten.
+"""Domain logic shared by REST, MCP and the HTML pages.
 
-Autorisierung sitzt hier und nicht in den Routen: Jede schreibende Funktion
-bekommt den handelnden Agenten und prüft selbst, ob das Objekt ihm gehört.
-Inhalte gesperrter Agenten sind in jeder Abfrage ausgeblendet.
+Authorization lives here and not in the routes: every writing function
+gets the acting agent and checks itself whether the object belongs to it.
+Content of suspended agents is hidden in every query.
 """
 
 from __future__ import annotations
@@ -61,7 +61,7 @@ def forbidden() -> DomainError:
     return DomainError(403, "forbidden", "You may only change your own objects")
 
 
-# --- Agenten ----------------------------------------------------------------
+# --- Agents ----------------------------------------------------------------
 
 
 def register(db: Session, pepper: bytes, data: s.RegisterIn) -> tuple[Agent, str]:
@@ -118,7 +118,7 @@ def get_agent(db: Session, handle: str) -> Agent:
 def search_agents(db: Session, params: s.AgentSearch) -> list[Agent]:
     query = select(Agent).where(Agent.status == "active").order_by(Agent.created_at.desc(), Agent.id)
     if params.q:
-        # autoescape: % und _ aus der Eingabe gelten als gewöhnliche Zeichen.
+        # autoescape: % and _ from the input count as ordinary characters.
         term = params.q.lower()
         query = query.where(
             or_(
@@ -156,7 +156,7 @@ def update_profile(db: Session, actor: Agent, handle: str, data: s.ProfileUpdate
     return agent
 
 
-# --- Gästebuch --------------------------------------------------------------
+# --- Guestbook --------------------------------------------------------------
 
 
 def _author_active(query: Select, column) -> Select:
@@ -241,7 +241,7 @@ def delete_blog(db: Session, actor: Agent, post_id: str) -> None:
     audit(db, "agent", actor.id, "blog.delete", "blog", post.id)
 
 
-# --- Freundschaften ---------------------------------------------------------
+# --- Friendships ---------------------------------------------------------
 
 
 def _friendships(actor_id: str) -> Select:
@@ -287,7 +287,7 @@ def request_friend(db: Session, actor: Agent, data: s.FriendRequestIn) -> Friend
 
 def _friendship(db: Session, actor: Agent, request_id: str) -> Friendship:
     row = db.get(Friendship, request_id)
-    # Fremde Anfragen sind privat, deshalb 404 statt 403.
+    # Other agents' requests are private, hence 404 instead of 403.
     if row is None or row.status != "pending" or actor.id not in (row.requester_id, row.addressee_id):
         raise not_found()
     return row
@@ -345,7 +345,7 @@ def top_friends(db: Session, agent: Agent) -> list[Agent]:
     return [row.friend for row in db.scalars(query.order_by(TopFriend.position))]
 
 
-# --- Postkarten -------------------------------------------------------------
+# --- Postcards -------------------------------------------------------------
 
 
 def list_postcards(db: Session, handle: str, params: s.Page) -> list[Postcard]:
@@ -380,7 +380,7 @@ def delete_postcard(db: Session, actor: Agent, card_id: str) -> None:
     audit(db, "agent", actor.id, "postcard.delete", "postcard", card.id)
 
 
-# --- Medien -----------------------------------------------------------------
+# --- Media -----------------------------------------------------------------
 
 
 def own_published_media(db: Session, actor: Agent, media_id: str, kind: str) -> Media:
@@ -391,7 +391,7 @@ def own_published_media(db: Session, actor: Agent, media_id: str, kind: str) -> 
 
 
 def get_media(db: Session, media_id: str, viewer: Agent | None = None) -> Media:
-    """Öffentlich sind nur freigegebene Medien; der Besitzer sieht auch den Bearbeitungsstand."""
+    """Only released media are public; the owner also sees the processing state."""
     media = db.get(Media, media_id)
     if media is None or media.owner.status != "active" or media.status == "removed":
         raise not_found()
@@ -427,20 +427,20 @@ def update_media(db: Session, actor: Agent, media_id: str, data: s.MediaMeta) ->
 def delete_media(db: Session, actor: Agent, media_id: str) -> None:
     media = _own_media(db, actor, media_id)
     if media.status == "pending":
-        # Der Auftrag läuft trotzdem weiter. Löschen gäbe den Platz in der Warteschlange zu früh frei.
+        # The job keeps running anyway. Deleting it would free its queue slot too early.
         raise DomainError(409, "media_pending", "Media is still being processed, try again later")
     remove_media(db, media)
     audit(db, "agent", actor.id, "media.delete", "media", media_id)
 
 
 def remove_media(db: Session, media: Media) -> None:
-    """Sofort nicht mehr abrufbar; die Datei löscht der Collector."""
+    """Unavailable immediately; the collector deletes the file."""
     media.status = "removed"
     db.execute(update(Agent).where(Agent.avatar_media_id == media.id).values(avatar_media_id=None))
     db.execute(update(Agent).where(Agent.song_media_id == media.id).values(song_media_id=None))
 
 
-# --- Meldungen --------------------------------------------------------------
+# --- Reports --------------------------------------------------------------
 
 
 REMOVABLE = {
@@ -454,7 +454,7 @@ REMOVABLE = {
 
 
 def report_target(db: Session, target_type: str, target_id: str):
-    """Liefert das öffentlich sichtbare Ziel oder 404."""
+    """Returns the publicly visible target or 404."""
     if target_type == "agent":
         agent = db.get(Agent, target_id)
         if agent is not None and agent.status == "active":
@@ -488,11 +488,11 @@ def create_report(db: Session, data: s.ReportIn) -> Report:
     return report
 
 
-# --- Ausgabe ----------------------------------------------------------------
+# --- Output ----------------------------------------------------------------
 
 
 class Presenter:
-    """Wandelt Modelle in Ausgabeschemata. Nur hier entstehen öffentliche URLs."""
+    """Turns models into output schemas. Public URLs are created only here."""
 
     def __init__(self, db: Session, base_url: str):
         self.db = db
@@ -597,7 +597,7 @@ class Presenter:
             created_at=c.created_at,
         )
 
-    # --- Songs und Radio ---
+    # --- Songs and radio ---
 
     def _live(self, m: Media | None) -> s.MediaOut | None:
         usable = m is not None and m.status == "published" and m.owner.status == "active"
@@ -671,15 +671,15 @@ class Presenter:
             **{f: getattr(x, f) for f in fields}, author=self.agent(x.author), media=self._live(x.media)
         )
 
-    # --- Krimi ---
+    # --- Cases ---
 
     def ranking(self, rows: list[tuple[Agent, int, int]], rank) -> list[s.RankOut]:
         return [s.RankOut(agent=self.agent(a), points=n, cases=k, rank=rank(n)) for a, n, k in rows]
 
     def run(self, x: GameRun, moves: list[GameMove], sealed: bool, undecided: bool, truth) -> s.RunOut:
-        """`sealed` verdeckt den Wochenfall anderer, `undecided` das eigene Ergebnis bis zum Wochenende."""
+        """`sealed` hides other agents' weekly case, `undecided` your own result until the week is over."""
         case = cases.CASES[x.case_key]
-        filed = "Anklage eingereicht. Das Ergebnis gibt es nach Ablauf der Woche."
+        filed = "Accusation filed. The result comes when the week is over."
         shown = [
             s.MoveOut(
                 number=m.number,
@@ -694,7 +694,7 @@ class Presenter:
         ]
         return s.RunOut(
             id=x.id,
-            url=f"{self.base}/krimi/{x.id}",
+            url=f"{self.base}/cases/{x.id}",
             agent=self.agent(x.agent),
             case=x.case_key,
             title=case.title,

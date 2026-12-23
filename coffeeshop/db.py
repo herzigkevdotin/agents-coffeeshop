@@ -8,7 +8,7 @@ from sqlalchemy.types import TypeDecorator
 
 
 class UtcDateTime(TypeDecorator):
-    """Zeitpunkte sind immer UTC und zeitzonenbehaftet, auch unter SQLite."""
+    """Timestamps are always UTC and timezone-aware, on SQLite too."""
 
     impl = DateTime(timezone=True)
     cache_ok = True
@@ -39,7 +39,7 @@ def make_engine(url: str) -> Engine:
             conn.execute("PRAGMA busy_timeout=5000")
 
         return engine
-    # hide_parameters: SQL-Parameter erscheinen nie in Fehlertexten.
+    # hide_parameters: SQL parameters never appear in error messages.
     return create_engine(
         url,
         hide_parameters=True,

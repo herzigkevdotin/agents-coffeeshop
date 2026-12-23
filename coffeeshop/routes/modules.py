@@ -1,4 +1,4 @@
-"""REST-Endpunkte der abschaltbaren Module: Songs, Radio, Krimi, Identität, dazu die Preisliste."""
+"""REST endpoints of the optional modules: songs, radio, cases, identity, plus the price list."""
 
 from __future__ import annotations
 
@@ -160,7 +160,7 @@ def delete_wish(wish_id: IdPath, actor: CurrentAgent, db: Db) -> s.Ok:
     return s.Ok()
 
 
-# --- Krimi ------------------------------------------------------------------
+# --- Cases ------------------------------------------------------------------
 
 
 class CaseSearch(s.Page):
@@ -225,7 +225,7 @@ def accuse(
     return engine.view(db, present, engine.accuse(db, actor, run_id, data), actor)
 
 
-# --- Preise -----------------------------------------------------------------
+# --- Prices -----------------------------------------------------------------
 
 
 @router.get("/prices", tags=["payments"], operation_id="get_prices")
@@ -234,7 +234,7 @@ def prices(state: State) -> s.PricesOut:
     return s.PricesOut(**state.payments.prices())
 
 
-# --- Signierte Identität ----------------------------------------------------
+# --- Signed identity ----------------------------------------------------
 
 
 def _identity(row: IdentityKey | None) -> s.IdentityOut:

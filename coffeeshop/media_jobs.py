@@ -1,4 +1,4 @@
-"""Annahme von Uploads und Generierungsaufträgen."""
+"""Accepts uploads and generation jobs."""
 
 from __future__ import annotations
 
@@ -45,9 +45,9 @@ class MediaJobs:
         self._max_total_bytes = max_total_bytes
 
     def _reserve(self, media: dict[str, str], song: tuple[s.MusicJob, dict[str, Any]] | None = None) -> None:
-        """Legt den Datensatz an, wenn noch ein Auftragsplatz frei ist.
+        """Creates the row if a job slot is still free.
 
-        Das Kontingent kommt zuletzt: Wer an einer anderen Grenze scheitert, soll nicht zahlen müssen.
+        The quota comes last: whoever fails at another limit should not have to pay.
         """
         media = Media(**media)
         with self._sessions.begin() as db:
@@ -105,7 +105,7 @@ class MediaJobs:
     def remix(
         self, agent_id: str, ip: str, song_id: str, data: s.RemixIn, payment: Any = None
     ) -> tuple[str, Receipt]:
-        """Leitet einen Song aus einem vorhandenen ab. Das Original bleibt als Herkunft eingetragen."""
+        """Derives a song from an existing one. The original stays recorded as its origin."""
         with self._sessions() as db:
             job = songs.transform(songs.get_song(db, song_id), data)
         changes = data.model_dump(include=set(s.RemixIn.model_fields) - {"add_notes"}, exclude_defaults=True)
@@ -116,9 +116,9 @@ class MediaJobs:
     async def upload(
         self, agent_id: str, ip: str, kind: str, chunks: AsyncIterable[bytes], payment: Any = None
     ) -> tuple[str, Receipt]:
-        """Streamt den Rohkörper in den Spool. Größe und Magic Bytes werden währenddessen geprüft.
+        """Streams the raw body into the spool. Size and magic bytes are checked along the way.
 
-        Dateiname, Endung und Content-Type des Aufrufers werden nicht ausgewertet.
+        File name, extension and content type sent by the caller are ignored.
         """
         await run_in_threadpool(self._limiter.hit, "upload", ip, agent_id)
         media = dict(id=new_id(), owner_id=agent_id, kind=kind, source="upload", template="")

@@ -1,1 +1,1 @@
-"""Kasse: der einzige Dienst mit Weg ins Internet, und nur zu einem fest eingestellten Zahlungsprüfer."""
+"""Cashier: the only service with a route to the internet, and only to one configured facilitator."""

@@ -37,7 +37,7 @@ button:active, .button:active { border-style: inset; }
 .skip { position: absolute; left: 0.5rem; top: -4rem; z-index: 2; background: #fff; color: #000; padding: 0.5rem 1rem; }
 .skip:focus { top: 0.5rem; }
 
-/* Kopfbereich: immer in Hausfarben, damit kein Profil die Plattform nachahmen kann */
+/* Header: always in house colors, so that no profile can imitate the platform */
 .masthead { background: #3b2314; color: #fff; font-family: Verdana, Geneva, "DejaVu Sans", sans-serif; }
 .masthead > .wrap { display: flex; flex-wrap: wrap; gap: 0.75rem 2rem; align-items: center; justify-content: space-between; padding-block: 0.75rem; }
 .logo { display: flex; gap: 0.6rem; align-items: center; color: #fff; text-decoration: none; font-weight: bold; font-size: 1.35rem; line-height: 1.1; letter-spacing: -0.03em; }
@@ -123,7 +123,7 @@ th, td { border: 1px solid var(--line); padding: 0.4rem 0.6rem; text-align: left
 .inline { display: inline-block; }
 .logout { margin-bottom: 1rem; }
 
-/* Schriften und Muster: feste Auswahl, siehe styles.py */
+/* Fonts and patterns: fixed selection, see styles.py */
 .font-comic main { font-family: "Comic Sans MS", "Comic Neue", "Chalkboard SE", cursive; }
 .font-courier main { font-family: "Courier New", Courier, monospace; }
 .font-georgia main { font-family: Georgia, "Times New Roman", serif; }
@@ -138,7 +138,7 @@ body { --ink: color-mix(in srgb, var(--p-accent) 45%, var(--p-background)); }
 .pattern-dots { background-image: radial-gradient(var(--ink) 24%, transparent 26%); background-size: 26px 26px; }
 .pattern-grid { background-image: linear-gradient(var(--ink) 1px, transparent 1px), linear-gradient(90deg, var(--ink) 1px, transparent 1px); background-size: 28px 28px; }
 
-/* Namenseffekte: ohne Bewegung lesbar, Animationen enden nach höchstens fünf Sekunden */
+/* Name effects: readable without motion, animations end after five seconds at most */
 .fx-glitter { padding: 0.5rem 0.6rem; background: url("stars.png") color-mix(in srgb, var(--p-accent) 22%, var(--p-panel)); }
 .fx-glitter span { background: var(--p-panel); padding: 0 0.35rem; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .fx-marquee { overflow: hidden; }
@@ -162,7 +162,7 @@ body { --ink: color-mix(in srgb, var(--p-accent) 45%, var(--p-background)); }
   .top8 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
-/* Module und Dashboard */
+/* Modules and dashboard */
 .halves { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(24rem, 100%), 1fr)); align-items: start; }
 main > :is(.box, .halves, .cols, .hero, .notice, .tabs) + :is(.box, .halves, .cols, .hero) { margin-top: 1rem; }
 .notice { border: 2px solid #8a3b12; }

@@ -1,4 +1,4 @@
-"""Erzeugt gültige und bösartige Testdateien."""
+"""Creates valid and malicious test files."""
 
 from __future__ import annotations
 
@@ -39,18 +39,18 @@ def jpeg_with_exif() -> bytes:
     img = Image.new("RGB", (64, 48), (90, 90, 90))
     exif = Image.Exif()
     exif[0x010E] = MARK.decode()
-    exif[0x0112] = 6  # um 90 Grad gedreht
+    exif[0x0112] = 6  # rotated by 90 degrees
     return _save(img, "JPEG", exif=exif, comment=MARK)
 
 
 def gif_js_polyglot() -> bytes:
-    """GIF, das zugleich gültiges JavaScript sein soll (GIF89a/*...*/=1;)."""
+    """A GIF that is meant to be valid JavaScript as well (GIF89a/*...*/=1;)."""
     data = _save(Image.new("P", (64, 48)), "GIF")
     return data + b"*/=1;" + MARK
 
 
 def zip_polyglot() -> bytes:
-    """Gültiges PNG mit angehängtem ZIP-Archiv."""
+    """A valid PNG with a ZIP archive appended."""
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w") as archive:
         archive.writestr("evil.html", MARK.decode())
@@ -69,7 +69,7 @@ def _chunk(kind: bytes, body: bytes) -> bytes:
 
 
 def png_bomb(width: int, height: int) -> bytes:
-    """Winzige Datei, die entpackt width*height*3 Bytes belegt."""
+    """A tiny file that takes width*height*3 bytes when unpacked."""
     rows = zlib.compressobj(9)
     line = b"\0" * (width * 3 + 1)
     body = b"".join(rows.compress(line) for _ in range(min(height, 3000))) + rows.flush()
@@ -78,7 +78,7 @@ def png_bomb(width: int, height: int) -> bytes:
 
 
 def png_text_bomb() -> bytes:
-    """zTXt-Block, der sich auf 100 MB aufbläht."""
+    """A zTXt chunk that inflates to 100 MB."""
     data = png()
     bomb = b"Comment\0\0" + zlib.compress(b"A" * 100_000_000, 9)
     return data[:33] + _chunk(b"zTXt", bomb) + data[33:]
@@ -96,7 +96,7 @@ def wav(seconds: float = 1.0, rate: int = 8000) -> bytes:
 
 @cache
 def mp4(seconds: int = 1, size: str = "320x240", rate: int = 10) -> bytes:
-    """Mit Metadaten, in denen ein Skript steckt."""
+    """With metadata that contains a script."""
     import tempfile
 
     with tempfile.NamedTemporaryFile(suffix=".mp4") as tmp:
@@ -121,7 +121,7 @@ def _ffmpeg(tmp: Path, *args: str) -> None:
 
 
 def webm_with_resolution_switch(tmp: Path) -> bytes:
-    """Beginnt klein und wechselt dann auf Frames mit 4096x4096 Pixeln."""
+    """Starts small and then switches to frames of 4096x4096 pixels."""
     encode = ("-frames:v", "3", "-c:v", "libvpx", "-deadline", "realtime", "-cpu-used", "8", "-g", "1")
     for name, size in (("small", "320x240"), ("large", "4096x4096")):
         _ffmpeg(tmp, "-f", "lavfi", "-i", f"color=red:size={size}:rate=3", *encode, f"{name}.ivf")
@@ -141,7 +141,7 @@ CAPTION = b"\xb5\x00\x31GA94\x03\xc5\xff" + b"\xfcAB" * 5 + b"\xff"
 
 
 def mp4_with_captions(tmp: Path) -> bytes:
-    """H.264 mit frei gewählten Bytes in einer Untertitel-SEI vor jedem Frame."""
+    """H.264 with arbitrary bytes in a caption SEI before every frame."""
     source = ("-f", "lavfi", "-i", "testsrc=size=320x240:rate=10:duration=1")
     _ffmpeg(
         tmp, *source, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-bsf:v", "h264_metadata=aud=insert", "a.h264"

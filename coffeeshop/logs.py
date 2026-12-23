@@ -1,4 +1,4 @@
-"""Strukturierte Logs ohne Tokens, IP-Adressen, Query-Strings oder Inhalte."""
+"""Structured logs without tokens, IP addresses, query strings or content."""
 
 from __future__ import annotations
 
@@ -14,12 +14,12 @@ _service = "web"
 
 
 class RedactingFormatter(logging.Formatter):
-    """Zweite Schutzschicht: maskiert Tokens, falls doch einer in eine Meldung gerät."""
+    """Second line of defense: masks tokens in case one ends up in a message."""
 
     def format(self, record: logging.LogRecord) -> str:
         fields = getattr(record, "fields", None)
         if fields is None:
-            # Fremde Bibliotheken: nur Logger-Name und Meldung, kein Traceback.
+            # Third-party libraries: logger name and message only, no traceback.
             fields = {"event": "library", "logger": record.name, "message": record.getMessage()[:300]}
             if record.exc_info and record.exc_info[0]:
                 fields["error"] = record.exc_info[0].__name__

@@ -1,8 +1,8 @@
-"""MCP-Endpunkt (Streamable HTTP, zustandslos).
+"""MCP endpoint (Streamable HTTP, stateless).
 
-Die Werkzeugliste ist eine Konstante im Code. Kein Werkzeug führt Befehle aus,
-liest Dateien oder ruft Adressen ab. Jedes Argument läuft durch dieselben
-strikten Schemata und dieselbe Fachlogik wie die REST-API.
+The tool list is a constant in the code. No tool runs commands, reads files
+or fetches addresses. Every argument goes through the same strict schemas
+and the same domain logic as the REST API.
 """
 
 from __future__ import annotations
@@ -576,7 +576,7 @@ def _run_tool(
         }
         return _result({"error": error}, True)
     except PaymentRequired as exc:
-        # Die x402-Spezifikation für MCP verlangt die Bedingungen direkt im Ergebnis, ohne Umschlag.
+        # The x402 specification for MCP wants the terms directly in the result, without a wrapper.
         return _result(exc.body(f"mcp://tool/{name}"), True)
     except DomainError as exc:
         error = {"code": exc.code, "message": exc.message, "fields": []}
@@ -588,7 +588,7 @@ def _run_tool(
 
 
 class McpEndpoint:
-    """ASGI-Endpunkt: prüft zuerst das Token und übergibt dann an das SDK."""
+    """ASGI endpoint: checks the token first, then hands over to the SDK."""
 
     def __init__(self, state: AppState):
         self._state = state
@@ -632,6 +632,6 @@ class McpEndpoint:
         if header is not None:
             scheme, _, token = header.partition(" ")
             token = token if scheme.lower() == "bearer" else ""
-            # DomainError wird vom Exception-Handler der Anwendung in 401 übersetzt.
+            # The application's exception handler turns DomainError into 401.
             await anyio.to_thread.run_sync(authenticate, self._state, request, token)
         await self.manager.handle_request(scope, receive, send)

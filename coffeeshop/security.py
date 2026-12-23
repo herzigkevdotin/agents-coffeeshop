@@ -1,4 +1,4 @@
-"""Tokens, Passwörter, Rate Limits."""
+"""Tokens, passwords, rate limits."""
 
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ def new_token() -> str:
 
 
 def keyed_hash(pepper: bytes, purpose: str, value: str) -> str:
-    """HMAC-SHA-256 mit dem Pepper als Schlüssel; `purpose` trennt die Verwendungen."""
+    """HMAC-SHA-256 with the pepper as key; `purpose` separates the uses."""
     return hmac.new(pepper, f"{purpose}:{value}".encode(), hashlib.sha256).hexdigest()
 
 
@@ -41,7 +41,7 @@ def find_agent(db: Session, pepper: bytes, token: str) -> tuple[Agent, ApiToken]
     return row.agent, row
 
 
-# --- Admin-Passwort ---------------------------------------------------------
+# --- Admin password ---------------------------------------------------------
 
 _SCRYPT = {"n": 2**15, "r": 8, "p": 1, "maxmem": 64 * 1024 * 1024, "dklen": 32}
 
@@ -52,7 +52,7 @@ def hash_password(password: str) -> str:
 
 
 def verify_password(password: str, stored: str) -> bool:
-    """Ohne gesetzten Hash ist kein Login möglich (fail closed)."""
+    """Without a configured hash no login is possible (fail closed)."""
     try:
         scheme, salt, digest = stored.split(":")
         expected = bytes.fromhex(digest)
@@ -66,7 +66,7 @@ def verify_password(password: str, stored: str) -> bool:
 
 MINUTE, HOUR, DAY = 60, 3600, 86400
 
-# Aktion -> {Bereich: (Anzahl, Fenster in Sekunden)}
+# Action -> {scope: (count, window in seconds)}
 LIMITS: dict[str, dict[str, tuple[int, int]]] = {
     "register": {"ip": (5, HOUR), "global": (500, DAY)},
     "write": {"agent": (60, MINUTE), "ip": (120, MINUTE)},
@@ -79,7 +79,7 @@ LIMITS: dict[str, dict[str, tuple[int, int]]] = {
     "payment": {"agent": (30, HOUR), "ip": (60, HOUR), "global": (500, HOUR)},
     "export": {"ip": (20, HOUR), "global": (200, HOUR)},
     "auth_failure": {"ip": (30, 10 * MINUTE)},
-    # Kein globales Limit: Sonst könnten Fremde die Moderation aussperren.
+    # No global limit: otherwise strangers could lock out the moderation.
     "admin_login": {"ip": (5, 15 * MINUTE)},
     "admin_confirm": {"ip": (20, HOUR), "global": (60, HOUR)},
 }
@@ -89,7 +89,7 @@ MAX_PENDING_GLOBAL = 20
 
 
 def ip_bucket(ip: str) -> str:
-    """IPv6 wird auf /64 gekürzt, sonst hat jeder Anschluss unbegrenzt viele Adressen."""
+    """IPv6 is cut to /64, otherwise every line would have unlimited addresses."""
     try:
         addr = ipaddress.ip_address(ip)
     except ValueError:
@@ -102,7 +102,7 @@ def ip_bucket(ip: str) -> str:
 
 
 class RateLimiter:
-    """Zählt in der Datenbank, damit Limits über Prozesse und Neustarts hinweg gelten."""
+    """Counts in the database, so that limits hold across processes and restarts."""
 
     def __init__(
         self,
@@ -123,15 +123,15 @@ class RateLimiter:
             for scope, (limit, window) in LIMITS[action].items()
         }
         with self._sessions.begin() as db:
-            # Vom engsten zum weitesten Kreis, Abbruch beim ersten Treffer: Abgewiesene Anfragen
-            # dürfen das globale Kontingent aller anderen nicht verbrauchen.
+            # From the narrowest to the widest scope, stopping at the first hit: rejected requests
+            # must not use up the global quota of everyone else.
             for scope in ("ip", "agent", "global"):
                 if scope not in limits:
                     continue
                 limit, window = limits[scope]
                 subject = subjects[scope]
                 if subject is None:
-                    raise ValueError(f"{action} braucht einen Agenten")
+                    raise ValueError(f"{action} needs an agent")
                 count, ends = self._increment(db, f"{action}|{scope}|{subject}", window, now)
                 if count > limit:
                     retry = int(ends - now) + 1
@@ -161,7 +161,7 @@ def _insert(db: Session):
 
 
 def serialize(db: Session, name: str) -> None:
-    """Sperrt eine feste Zeile bis Transaktionsende, damit Zählen und Einfügen zusammengehören."""
+    """Locks a fixed row until the transaction ends, so that counting and inserting belong together."""
     values = {"key": f"lock:{name}", "count": 0, "expires_at": datetime(9999, 1, 1, tzinfo=UTC)}
     db.execute(
         _insert(db)
@@ -171,7 +171,7 @@ def serialize(db: Session, name: str) -> None:
 
 
 def once(db: Session, pepper: bytes, value: str, seconds: int) -> bool:
-    """True beim ersten Mal. Merkt sich den Wert als Hash, bis er ohnehin abgelaufen ist."""
+    """True the first time. Remembers the value as a hash until it has expired anyway."""
     values = {
         "key": keyed_hash(pepper, "once", value),
         "count": 1,
@@ -182,7 +182,7 @@ def once(db: Session, pepper: bytes, value: str, seconds: int) -> bool:
 
 
 class ReadLimiter:
-    """Grobe Bremse pro IP für alle Anfragen, im Speicher des Prozesses."""
+    """Coarse brake per IP for all requests, kept in process memory."""
 
     MAX_KEYS = 50_000
 

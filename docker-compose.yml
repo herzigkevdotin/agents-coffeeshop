@@ -1,4 +1,4 @@
-# Produktionsnaher Stack. Vorher: scripts/init-secrets.sh <domain>
+# Production-like stack. First run: scripts/init-secrets.sh <domain>
 name: coffeeshop
 
 x-hardening: &hardening
@@ -12,7 +12,7 @@ x-hardening: &hardening
 
 x-app-env: &app-env
   ENVIRONMENT: production
-  PUBLIC_BASE_URL: https://${SITE_HOST:?SITE_HOST fehlt, siehe scripts/init-secrets.sh}
+  PUBLIC_BASE_URL: https://${SITE_HOST:?SITE_HOST is missing, see scripts/init-secrets.sh}
   DB_HOST: db
   DB_NAME: coffeeshop
   DB_USER: coffee_app
@@ -28,8 +28,8 @@ services:
     image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     cap_add: [NET_BIND_SERVICE]
     environment: { SITE_HOST: "${SITE_HOST}" }
-    # Nur IPv4: Über IPv6 sähe Caddy hinter Dockers Proxy für alle dieselbe Adresse, und alle teilten
-    # sich ein Rate Limit.
+    # IPv4 only: over IPv6 Docker's proxy would show Caddy the same address for everyone, and all
+    # visitors would share one rate limit.
     ports: ["0.0.0.0:${HTTP_PORT:-80}:80", "0.0.0.0:${HTTPS_PORT:-443}:443"]
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
@@ -51,9 +51,9 @@ services:
       ADMIN_USERNAME: ${ADMIN_USERNAME:-moderator}
       ADMIN_PASSWORD_HASH_FILE: /run/secrets/admin_password_hash
       SOURCE_URL: ${SOURCE_URL:-}
-      # Einzige Adresse, die der Web-Dienst je aufruft. Läuft die Kasse nicht, bleibt x402 aus.
+      # The only address the web service ever calls. If the cashier is not running, x402 stays off.
       CASHIER_URL: http://cashier:8000
-      # Nur Caddy darf die Client-Adresse setzen.
+      # Only Caddy may set the client address.
       FORWARDED_ALLOW_IPS: 172.30.10.2
     secrets: [db_app_password, token_pepper, admin_password_hash]
     tmpfs: ["/tmp:size=16m,noexec,nosuid,nodev"]
@@ -72,8 +72,8 @@ services:
     pids_limit: 256
     cpus: 2
 
-  # Optional: docker compose --profile x402 up -d. Prüft und bucht x402-Zahlungen über einen fest
-  # eingestellten Zahlungsprüfer. Keine Datenbank, keine Medien, keine Wallet, kein privater Schlüssel.
+  # Optional: docker compose --profile x402 up -d. Verifies and settles x402 payments through one
+  # configured facilitator. No database, no media, no wallet, no private key.
   cashier:
     <<: *hardening
     profiles: [x402]
@@ -113,7 +113,7 @@ services:
     mem_limit: 256m
     pids_limit: 64
 
-  # Verarbeitet nicht vertrauenswürdige Dateien: kein Netz, keine Secrets, keine Datenbank.
+  # Processes untrusted files: no network, no secrets, no database.
   worker:
     <<: *hardening
     image: coffeeshop-worker
@@ -126,9 +126,9 @@ services:
     volumes:
       - spool_in:/data/spool/in:ro
       - spool_out:/data/spool/out
-    # Legt die Spool-Verzeichnisse mit den richtigen Rechten an, bevor sie hier nur lesbar sind.
+    # Creates the spool directories with the right permissions before they become read-only here.
     depends_on: { collector: { condition: service_started } }
-    # Räumt verwaiste ffmpeg-Prozesse ab.
+    # Reaps orphaned ffmpeg processes.
     init: true
     ipc: none
     mem_limit: 2g
@@ -195,7 +195,7 @@ services:
       - backups:/backups
     networks: [data]
 
-  # docker compose run --rm -v /pfad/zum/age.key:/run/age.key:ro restore restore.sh check <id>
+  # docker compose run --rm -v /path/to/age.key:/run/age.key:ro restore restore.sh check <id>
   restore:
     <<: *hardening
     profiles: [restore]
@@ -216,14 +216,14 @@ services:
 
 networks:
   edge: {}
-  # Beide Netze sind intern: Web, Collector und Datenbank erreichen das Internet nicht.
+  # Both networks are internal: web, collector and database cannot reach the internet.
   front:
     internal: true
-    # Dynamische Adressen kommen aus der oberen Hälfte, damit 172.30.10.2 für Caddy frei bleibt.
+    # Dynamic addresses come from the upper half, so that 172.30.10.2 stays free for Caddy.
     ipam: { config: [{ subnet: 172.30.10.0/24, ip_range: 172.30.10.128/25 }] }
   data:
     internal: true
-  # Nur Web und Kasse. Die Kasse ist der einzige Dienst mit Weg nach draußen (egress).
+  # Web and cashier only. The cashier is the only service with a route out (egress).
   pay:
     internal: true
   egress: {}
@@ -232,8 +232,8 @@ volumes:
   db:
   media:
   spool_in:
-  # Liegt im RAM und ist begrenzt: Ein übernommener Worker kann die Festplatte nicht füllen.
-  # Eigentümer ist der Collector, damit der Worker die Rechte nicht ändern kann.
+  # Lives in RAM and is limited: a compromised worker cannot fill the disk.
+  # The collector owns it, so that the worker cannot change the permissions.
   spool_out:
     driver: local
     driver_opts:
@@ -250,5 +250,5 @@ secrets:
   db_backup_password: { file: ./secrets/db_backup_password }
   token_pepper: { file: ./secrets/token_pepper }
   admin_password_hash: { file: ./secrets/admin_password_hash }
-  # Leer, solange der Zahlungsprüfer nicht cdp ist.
+  # Empty as long as the facilitator is not cdp.
   cdp_api_key_secret: { file: ./secrets/cdp_api_key_secret }

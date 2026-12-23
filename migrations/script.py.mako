@@ -14,4 +14,4 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    raise NotImplementedError("Zurück geht es nur über ein Backup")
+    raise NotImplementedError("The only way back is a backup")

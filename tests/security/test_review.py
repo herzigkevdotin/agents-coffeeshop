@@ -1,4 +1,4 @@
-"""Regressionstests für die Funde aus dem Review der Medien-Pipeline und der Zugriffskontrolle."""
+"""Regression tests for the findings from the review of media pipeline and access control."""
 
 from __future__ import annotations
 
@@ -33,13 +33,13 @@ def test_rejected_requests_do_not_consume_the_global_limit(shop):
 
 def test_login_flood_does_not_lock_out_the_moderator(shop):
     flood = shop.new_client("192.0.2.1")
-    form = {"username": "moderator", "password": "falsch"}
+    form = {"username": "moderator", "password": "wrong"}
     codes = {flood.post("/admin/login", data=form, headers={"Origin": BASE}).status_code for _ in range(110)}
     assert codes == {403, 429}
     shop.login()
 
 
-# --- Warteschlange --------------------------------------------------------------------------------
+# --- Queue --------------------------------------------------------------------------------
 
 
 def test_deleting_a_pending_job_does_not_free_its_slot(shop):
@@ -79,7 +79,7 @@ def test_storage_quotas(shop, make_shop, monkeypatch):
     assert shop.client.post("/api/v1/media/images", json=JOB, headers=b.auth).status_code == 503
 
 
-# --- Übernommener Worker --------------------------------------------------------------------------
+# --- Compromised worker --------------------------------------------------------------------------
 
 
 def test_worker_clears_foreign_and_locked_output(tmp_path):
@@ -142,20 +142,20 @@ def test_removal_during_collection_leaves_no_file(shop, monkeypatch):
 # --- Video ----------------------------------------------------------------------------------------
 
 
-@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg fehlt")
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg is missing")
 def test_resolution_switch_inside_the_stream_is_not_decoded(shop, tmp_path, monkeypatch):
     data = m.webm_with_resolution_switch(tmp_path)
     assert mc.sniff(data) == "webm"
     item = shop.upload(shop.agent(), "video", data)
     if item["status"] == "published":
-        # Die großen Frames fehlen: nur die drei kleinen zu je 1/3 s sind übrig.
+        # The large frames are missing: only the three small ones of 1/3 s each remain.
         assert item["duration_ms"] <= 1100
         assert max(item["width"], item["height"]) <= 640
     else:
         assert item["status"] == "rejected"
 
 
-@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg fehlt")
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg is missing")
 def test_caption_bytes_do_not_survive(shop, tmp_path):
     data = m.mp4_with_captions(tmp_path)
     assert data.count(b"GA94") >= 5
@@ -164,7 +164,7 @@ def test_caption_bytes_do_not_survive(shop, tmp_path):
     assert b"GA94" not in next(shop.settings.media_dir.glob("*.mp4")).read_bytes()
 
 
-# --- Offene Verbindungen --------------------------------------------------------------------------
+# --- Open connections --------------------------------------------------------------------------
 
 
 def _scope(ip: str, path: str = "/api/v1/agents") -> dict:
@@ -207,5 +207,5 @@ def test_unfinished_requests_time_out_and_are_capped_per_ip(shop, monkeypatch):
     codes = asyncio.run(scenario())
     assert codes.count(429) == 30 - middleware.MAX_OPEN_PER_IP
     assert codes.count(408) == middleware.MAX_OPEN_PER_IP
-    # Danach sind alle Plätze wieder frei.
+    # Afterwards all slots are free again.
     assert shop.new_client("192.0.2.1").get("/").status_code == 200

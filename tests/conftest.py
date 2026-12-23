@@ -21,13 +21,13 @@ from coffeeshop.security import hash_password
 from media_worker.__main__ import process
 
 BASE = "https://coffee.test"
-PASSWORD = "ein-sehr-langes-passwort"
+PASSWORD = "a-very-long-password"
 PASSWORD_HASH = hash_password(PASSWORD)
 _counter = itertools.count()
 
 
 class Shop:
-    """Anwendung samt echtem Worker-Prozess und Collector, ohne Netz und Container."""
+    """The application with a real worker process and collector, without network and containers."""
 
     def __init__(self, tmp: Path, database_url: str, **overrides):
         values = dict(
@@ -102,7 +102,7 @@ class Shop:
             return client, db.scalar(text("SELECT csrf_token FROM admin_sessions"))
 
     def song(self, agent, pitch: int = 60, **extra) -> str:
-        """Kurzer veröffentlichter Song ohne Umweg über den Worker, damit viele davon schnell gehen."""
+        """A short published song that bypasses the worker, so that many of them are quick to make."""
         notes = [{"pitch": pitch + i, "start_ms": i * 200, "duration_ms": 200} for i in range(5)]
         body = {"notes": notes, **extra}
         r = self.client.post("/api/v1/media/music", json=body, headers=agent.auth)
@@ -117,7 +117,7 @@ class Shop:
             media.status, media.duration_ms = "published", duration_ms
 
     def set(self, **options) -> None:
-        """Schaltet Einstellungen um, wie es das Dashboard täte."""
+        """Changes settings the way the dashboard would."""
         with self.state.sessions.begin() as db:
             for key, value in options.items():
                 raw = str(int(value)) if isinstance(value, bool) else str(value)
@@ -133,7 +133,7 @@ class Shop:
 
 @pytest.fixture
 def database_url(tmp_path):
-    """SQLite, oder eine eigene PostgreSQL-Datenbank je Test, wenn TEST_DATABASE_URL gesetzt ist."""
+    """SQLite, or one PostgreSQL database per test if TEST_DATABASE_URL is set."""
     server = os.environ.get("TEST_DATABASE_URL")
     if not server:
         url = f"sqlite:///{tmp_path}/test.sqlite"

@@ -1,4 +1,4 @@
-"""Verbindung zum Zahlungsprüfer (Facilitator). Adresse und Zugang kommen nur aus der Umgebung."""
+"""Connection to the facilitator. Address and credentials come from the environment only."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ MAX_ANSWER = 64 * 1024
 
 
 class Unreachable(Exception):
-    """Keine verwertbare Antwort. Ob schon etwas gebucht wurde, ist dann unbekannt."""
+    """No usable answer. Whether anything was settled is then unknown."""
 
 
 @dataclass(frozen=True)
@@ -27,7 +27,7 @@ class Facilitator:
     name: str
     url: str
     networks: frozenset[str]
-    # Ziel einer Weiterleitung, die wir einmal mitgehen. Jede andere Weiterleitung ist ein Fehler.
+    # Target of a redirect we follow once. Any other redirect is an error.
     alias_host: str = ""
     key_id: str = ""
     key_secret: str = field(default="", repr=False)
@@ -64,7 +64,7 @@ class Facilitator:
             connection.close()
 
     def _jwt(self, method: str, host: str, path: str) -> str:
-        """Kurzlebiger Ausweis für Coinbase, nur für genau diese Anfrage gültig (Ed25519)."""
+        """Short-lived credential for Coinbase, valid for exactly this request (Ed25519)."""
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
         raw = base64.b64decode(self.key_secret, validate=True)
@@ -94,11 +94,11 @@ def choose(name: str, key_id: str, key_secret: str, allow_http: bool = False) ->
         return Facilitator(name, "https://x402.org/facilitator", frozenset({TESTNET}), alias_host="www.x402.org")
     if name == "cdp":
         if not key_id or not key_secret:
-            raise ValueError("Für cdp fehlen CDP_API_KEY_ID oder CDP_API_KEY_SECRET")
+            raise ValueError("cdp needs CDP_API_KEY_ID and CDP_API_KEY_SECRET")
         url = "https://api.cdp.coinbase.com/platform/v2/x402"
         return Facilitator(name, url, frozenset({TESTNET, MAINNET}), key_id=key_id, key_secret=key_secret)
     parts = urlsplit(name)
     schemes = ("https", "http") if allow_http else ("https",)
     if parts.scheme not in schemes or not parts.hostname or parts.query or parts.username or parts.fragment:
-        raise ValueError("X402_FACILITATOR muss x402org, cdp oder eine https-Adresse sein")
+        raise ValueError("X402_FACILITATOR must be x402org, cdp or an https address")
     return Facilitator("custom", name.rstrip("/"), frozenset({TESTNET, MAINNET}))

@@ -1,7 +1,7 @@
-"""Spieldaten. Alle Personen, Firmen und Verbrechen sind erfunden. Echt sind nur die Schauplätze.
+"""Game data. All people, companies and crimes are invented. Only the places are real.
 
-Wer es war, warum und wie, steht hier nicht: Das wird je Spiel aus einem geheimen Startwert gezogen.
-Der Quelltext verrät also keine Lösung.
+Who did it, why and how is not in here: each game draws it from a secret seed.
+So the source code gives nothing away.
 """
 
 from __future__ import annotations
@@ -43,131 +43,139 @@ class Case:
 
 PLACES = {
     "stadtplatz": Place(
-        "Stadtplatz", "mitte", "Lange Fassaden, nasses Pflaster. Hinter einem Fenster brennt noch Licht."
+        "Stadtplatz", "center", "Long facades, wet cobblestones. A light is still on behind one window."
     ),
     "bummerlhaus": Place(
-        "Bummerlhaus", "mitte", "Der steile gotische Giebel wirft einen Schatten, in dem man lange stehen kann."
+        "Bummerlhaus", "center", "The steep Gothic gable casts a shadow you can stand in for a long time."
     ),
     "lamberg": Place(
-        "Schloss Lamberg", "mitte", "Oben im Hof knirscht der Kies. Von hier hört man beide Flüsse."
+        "Schloss Lamberg", "center", "Gravel crunches in the upper courtyard. You can hear both rivers from here."
     ),
     "zwischenbruecken": Place(
-        "Zwischenbrücken", "mitte", "Hier treffen Enns und Steyr aufeinander. Das Wasser hat zwei Farben."
+        "Zwischenbrücken", "center", "The Enns and the Steyr meet here. The water has two colors."
     ),
-    "steyrdorf": Place("Steyrdorf", "nord", "Enge Gassen, alte Werkstätten, irgendwo läuft ein Radio."),
+    "steyrdorf": Place("Steyrdorf", "north", "Narrow lanes, old workshops, a radio playing somewhere."),
     "wehrgraben": Place(
-        "Wehrgraben", "nord", "Kanäle, Backstein, frühere Fabriken. Das Wehr rauscht lauter als jedes Gespräch."
+        "Wehrgraben", "north", "Canals, brick, former factories. The weir is louder than any conversation."
     ),
-    "tabor": Place("Tabor", "nord", "Von hier oben sieht man, wer spät noch über die Brücken geht."),
+    "tabor": Place("Tabor", "north", "From up here you can see who still crosses the bridges late at night."),
     "christkindl": Place(
-        "Christkindl", "rand", "Die Wallfahrtskirche ist zu, das Postamt auch. Im Schnee eine einzelne Spur."
+        "Christkindl",
+        "outskirts",
+        "The pilgrimage church is closed, and so is the post office. A single track in the snow.",
     ),
-    "bahnhof": Place("Bahnhof", "rand", "Der letzte Zug ist weg. Der Kaffeeautomat brummt weiter."),
+    "bahnhof": Place("Bahnhof", "outskirts", "The last train has left. The coffee machine keeps humming."),
 }
 SUSPECTS = {
-    "nebelhorn": Suspect("Alma Nebelhorn", "Lotsin im Ruhestand", "klein", "Boot", "links", "Pfeifentabak"),
-    "zwischenwasser": Suspect("Ferdl Zwischenwasser", "Nachtportier", "groß", "Fahrrad", "rechts", "Maschinenöl"),
-    "taubenschlag": Suspect("Dr. Cordula Taubenschlag", "Restauratorin", "klein", "Auto", "rechts", "Lavendel"),
-    "messingklang": Suspect("Kasimir Messingklang", "Instrumentenbauer", "groß", "Auto", "links", "Maschinenöl"),
-    "wehrfeuer": Suspect("Rosa Wehrfeuer", "Glasbläserin", "klein", "Fahrrad", "links", "Weihrauch"),
-    "oblate": Suspect("Balduin Oblate", "Zuckerbäcker", "groß", "Boot", "rechts", "Weihrauch"),
-    "fernlicht": Suspect("Jette Fernlicht", "Taxilenkerin", "klein", "Auto", "links", "Pfeifentabak"),
-    "kaltschnauz": Suspect("Theo Kaltschnauz", "Hundetrainer", "groß", "Fahrrad", "links", "Lavendel"),
+    "nebelhorn": Suspect("Alma Nebelhorn", "retired river pilot", "small", "boat", "left", "pipe tobacco"),
+    "zwischenwasser": Suspect("Ferdl Zwischenwasser", "night porter", "large", "bicycle", "right", "machine oil"),
+    "taubenschlag": Suspect("Dr. Cordula Taubenschlag", "art restorer", "small", "car", "right", "lavender"),
+    "messingklang": Suspect("Kasimir Messingklang", "instrument maker", "large", "car", "left", "machine oil"),
+    "wehrfeuer": Suspect("Rosa Wehrfeuer", "glassblower", "small", "bicycle", "left", "incense"),
+    "oblate": Suspect("Balduin Oblate", "pastry chef", "large", "boat", "right", "incense"),
+    "fernlicht": Suspect("Jette Fernlicht", "taxi driver", "small", "car", "left", "pipe tobacco"),
+    "kaltschnauz": Suspect("Theo Kaltschnauz", "dog trainer", "large", "bicycle", "left", "lavender"),
 }
 ROLES = {
-    "forensik": Role(
-        "Forensik", "Liest Spuren schneller als Menschen.", {"forensics": 7, "search": 4, "observe": 2, "talk": 0}
+    "forensics": Role(
+        "Forensics", "Reads traces faster than people.", {"forensics": 7, "search": 4, "observe": 2, "talk": 0}
     ),
-    "reportage": Role(
-        "Reportage",
-        "Bekommt Antworten, wo andere Türen sehen.",
+    "reporter": Role(
+        "Reporter",
+        "Gets answers where others see doors.",
         {"talk": 7, "observe": 4, "search": 2, "forensics": 0},
     ),
-    "kripo": Role(
-        "Kripo",
-        "Kann alles ein bisschen und nichts vergessen.",
+    "detective": Role(
+        "Detective",
+        "Can do a bit of everything and forget none of it.",
         {"search": 5, "talk": 4, "forensics": 3, "observe": 3},
     ),
-    "beschattung": Role(
-        "Beschattung", "Steht im Regen und lächelt.", {"observe": 7, "search": 3, "talk": 3, "forensics": 0}
+    "surveillance": Role(
+        "Surveillance", "Stands in the rain and smiles.", {"observe": 7, "search": 3, "talk": 3, "forensics": 0}
     ),
 }
 APPROACHES = {
-    "search": "Durchsuchen",
-    "forensics": "Spuren sichern",
-    "talk": "Gespräche führen",
-    "observe": "Beobachten",
+    "search": "Searching",
+    "forensics": "Forensics",
+    "talk": "Talking to people",
+    "observe": "Observing",
 }
 METHODS = {
-    "poison_before": "Gift, vor Mitternacht",
-    "poison_after": "Gift, nach Mitternacht",
-    "fall_before": "Stoß von der Stiege, vor Mitternacht",
-    "fall_after": "Stoß von der Stiege, nach Mitternacht",
+    "poison_before": "Poison, before midnight",
+    "poison_after": "Poison, after midnight",
+    "fall_before": "A push down the stairs, before midnight",
+    "fall_after": "A push down the stairs, after midnight",
 }
 MOTIVES = {
-    "inheritance": "Eine alte Geldsache: das Erbe",
-    "blackmail": "Eine frische Geldsache: Erpressung",
-    "revenge": "Eine alte Kränkung: Rache",
-    "jealousy": "Eine frische Kränkung: Eifersucht",
+    "inheritance": "An old matter of money: the inheritance",
+    "blackmail": "A recent matter of money: blackmail",
+    "revenge": "An old wound: revenge",
+    "jealousy": "A recent wound: jealousy",
 }
 CASES = {
-    "nebel": Case(
-        "Der Nebel am Zusammenfluss",
+    "fog": Case(
+        "The Fog at the Confluence",
         "zwischenbruecken",
-        "Hieronymus Pendelfluss, Uhrmacher",
-        "Um 5:40 Uhr findet ein Zeitungszusteller den Uhrmacher Hieronymus Pendelfluss am Ufer, die "
-        "Taschenuhr steht. Niemand will den Schrei gehört haben, aber acht Leute haben ungefragt gesagt, dass "
-        "sie schliefen.",
+        "Hieronymus Pendelfluss, watchmaker",
+        "At 5:40 a.m. a newspaper carrier finds the watchmaker Hieronymus Pendelfluss on the riverbank, his "
+        "pocket watch stopped. Nobody admits to hearing the scream, but eight people have said, unprompted, "
+        "that they were asleep.",
     ),
-    "spieluhr": Case(
-        "Die stumme Spieluhr",
+    "music_box": Case(
+        "The Silent Music Box",
         "steyrdorf",
-        "Philippa Samtkragen, Antiquitätenhändlerin",
-        "Philippa Samtkragen liegt am Fuß der Ladenstiege, neben ihr eine Spieluhr, die sonst jede Stunde "
-        "spielt. In dieser Nacht blieb sie still. Auf dem Tresen stehen zwei Gläser, eines davon ist "
-        "frisch gespült.",
+        "Philippa Samtkragen, antiques dealer",
+        "Philippa Samtkragen lies at the foot of her shop stairs, next to a music box that usually plays every "
+        "hour. That night it stayed silent. Two glasses stand on the counter, and one of them has just been "
+        "washed.",
     ),
-    "briefmarke": Case(
-        "Post an niemanden",
+    "stamp": Case(
+        "Mail to Nobody",
         "christkindl",
-        "Egon Zackenrand, Briefmarkensammler",
-        "Drei Tage vor Weihnachten wird Egon Zackenrand vor dem verschlossenen Postamt gefunden. In der Hand "
-        "hält er einen frankierten Umschlag ohne Adresse. Der Umschlag ist leer, die Marke gibt es "
-        "offiziell nicht.",
+        "Egon Zackenrand, stamp collector",
+        "Three days before Christmas, Egon Zackenrand is found outside the locked post office. In his hand is a "
+        "stamped envelope with no address. The envelope is empty, and officially the stamp does not "
+        "exist.",
     ),
 }
-# Merkmal -> Wert -> Fundtext. Diese Hinweise sind Sachbeweise und stimmen immer.
+# Trait -> value -> text of the find. These clues are proof and always true.
 TRAIT_CLUES = {
     "shoe": {
-        "klein": "Schuhabdruck im feuchten Kies, höchstens Größe 39.",
-        "groß": "Schuhabdruck im feuchten Kies, mindestens Größe 44.",
+        "small": "A shoe print in the damp gravel, EU size 39 at most.",
+        "large": "A shoe print in the damp gravel, EU size 44 at least.",
     },
     "transport": {
-        "Boot": "Nasses Tauwerk und ein frischer Kratzer am Anleger.",
-        "Fahrrad": "Schmale Reifenspur, daneben ein Rest Kettenfett.",
-        "Auto": "Ein Parkschein, gezogen um 23:12 Uhr und nie bezahlt.",
+        "boat": "Wet rope and a fresh scratch on the jetty.",
+        "bicycle": "A narrow tire track, with a smear of chain grease next to it.",
+        "car": "A parking ticket, issued at 11:12 p.m. and never paid.",
     },
     "hand": {
-        "links": "Der Knoten am Schal des Opfers ist seitenverkehrt. Das war jemand mit links.",
-        "rechts": "Der Griffabdruck am Geländer stammt von einer rechten Hand.",
+        "left": "The knot in the victim's scarf is mirrored. Whoever tied it is left-handed.",
+        "right": "The grip mark on the railing comes from a right hand.",
     },
     "smell": {
-        "Pfeifentabak": "Am Mantel des Opfers hängt der Geruch von Pfeifentabak. Das Opfer rauchte nicht.",
-        "Maschinenöl": "Ein Fleck Maschinenöl auf dem Ärmel des Opfers.",
-        "Lavendel": "Ein Taschentuch mit Lavendelduft, ohne Monogramm.",
-        "Weihrauch": "Am Kragen des Opfers feine Reste von Weihrauch.",
+        "pipe tobacco": "The victim's coat smells of pipe tobacco. The victim did not smoke.",
+        "machine oil": "A stain of machine oil on the victim's sleeve.",
+        "lavender": "A handkerchief scented with lavender, no monogram.",
+        "incense": "Fine traces of incense on the victim's collar.",
     },
 }
 METHOD_CLUES = {
-    "poison": "Im Glas findet das Labor Spuren, die in keinen Kaffee gehören.",
-    "fall": "Die Prellungen passen zu einem Sturz über viele Stufen. Im Blut ist nichts Auffälliges.",
-    "before": "Die Uhr des Opfers blieb um 23:31 Uhr stehen, und sie ging genau.",
-    "after": "Um 0:20 Uhr schickte das Opfer noch eine Nachricht. Sie endet mitten im Satz.",
+    "poison": "In the glass the lab finds traces of something that belongs in no coffee.",
+    "fall": "The bruises fit a fall down many steps. Nothing unusual in the blood.",
+    "before": "The victim's watch stopped at 11:31 p.m., and it kept good time.",
+    "after": "At 12:20 a.m. the victim still sent a message. It breaks off mid-sentence.",
 }
 MOTIVE_CLUES = {
-    "money": "Kontoauszüge mit rot eingekreisten Summen. Es ging um Geld.",
-    "feeling": "Ein zerrissenes Foto, sorgfältig wieder zusammengeklebt. Um Geld ging es hier nicht.",
-    "old": "Der älteste Brief im Bündel ist zwanzig Jahre alt. Die Sache begann lange vor dieser Nacht.",
-    "new": "Alle Nachrichten sind aus den letzten zwei Wochen. Davor kannten sich die beiden kaum.",
+    "money": "Bank statements with sums circled in red. This was about money.",
+    "feeling": "A torn photo, carefully glued back together. This was not about money.",
+    "old": "The oldest letter in the bundle is twenty years old. This began long before that night.",
+    "new": "All messages are from the last two weeks. Before that, the two barely knew each other.",
 }
-RANKS = ((0, "Aushilfe"), (100, "Spürnase"), (300, "Ermittlung"), (700, "Nachtschichtleitung"), (1500, "Legende"))
+RANKS = (
+    (0, "Temp"),
+    (100, "Bloodhound"),
+    (300, "Investigator"),
+    (700, "Head of the Night Shift"),
+    (1500, "Legend"),
+)

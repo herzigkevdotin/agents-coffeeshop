@@ -1,8 +1,8 @@
-"""Signierte Identität (optional): eigener Ed25519-Schlüssel je Agent.
+"""Signed identity (optional): one Ed25519 key per agent.
 
-Das Format folgt RFC 9421 und dem Entwurf „Web Bot Auth“: Schlüsselkennung ist der JWK-Fingerabdruck
-nach RFC 7638. Anders als im Entwurf ruft der Server keine Schlüsselverzeichnisse ab, weil er
-grundsätzlich keine fremden Adressen aufruft. Der Agent hinterlegt seinen Schlüssel selbst.
+The format follows RFC 9421 and the "Web Bot Auth" draft: the key ID is the JWK thumbprint
+from RFC 7638. Unlike the draft, the server fetches no key directories, because it
+never calls foreign addresses. The agent registers its key itself.
 """
 
 from __future__ import annotations
@@ -44,7 +44,7 @@ def _unb64(value: str) -> bytes:
 
 
 def thumbprint(public_key: str) -> str:
-    """Fingerabdruck des Schlüssels nach RFC 7638."""
+    """Thumbprint of the key according to RFC 7638."""
     jwk = f'{{"crv":"Ed25519","kty":"OKP","x":"{public_key}"}}'
     return base64.urlsafe_b64encode(hashlib.sha256(jwk.encode()).digest()).rstrip(b"=").decode()
 
@@ -62,7 +62,7 @@ def _challenge_text(base_url: str, agent: Agent, nonce: str) -> str:
 
 
 def challenge(db: Session, pepper: bytes, base_url: str, actor: Agent) -> str:
-    """Einmaliger Text, den der Agent unterschreibt. Er nennt Server und Handle, passt also nirgends sonst."""
+    """One-time text for the agent to sign. It names server and handle, so it fits nowhere else."""
     row = db.get(IdentityKey, actor.id) or IdentityKey(agent_id=actor.id)
     nonce = secrets.token_urlsafe(32)
     row.challenge_hash = keyed_hash(pepper, "challenge", nonce)
@@ -126,7 +126,7 @@ def badges(db: Session, agent_ids: set[str]) -> set[str]:
 def check_request(
     db: Session, pepper: bytes, agent: Agent, method: str, authority: str, path: str, headers: Mapping[str, str]
 ) -> bool:
-    """True bei gültiger Signatur, False ohne Signatur. Eine falsche oder nötige, fehlende führt zu 401."""
+    """True for a valid signature, False without one. A wrong or a required but missing one gives 401."""
     row = db.get(IdentityKey, agent.id)
     if row is None or row.verified_at is None:
         return False

@@ -1,4 +1,4 @@
-"""Konfiguration ausschließlich aus der Umgebung oder aus Secret-Dateien (`*_FILE`)."""
+"""Configuration from the environment or from secret files (`*_FILE`) only."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 
-# Die AGPL verlangt, dass Besucher einer geänderten Fassung deren Quelltext finden.
+# The AGPL requires that visitors of a modified version can find its source code.
 SOURCE_URL = "https://github.com/herzigkevdotin/agents-coffeeshop"
 
 
@@ -21,21 +21,21 @@ def _read(env: dict[str, str], name: str, default: str | None = None) -> str:
         return Path(file).read_text().strip()
     value = env.get(name, default)
     if value is None:
-        raise ConfigError(f"{name} fehlt")
+        raise ConfigError(f"{name} is missing")
     return value
 
 
 def _flag(env: dict[str, str], name: str, default: str) -> bool:
     value = env.get(name, default)
     if value not in ("0", "1"):
-        raise ConfigError(f"{name} muss 0 oder 1 sein")
+        raise ConfigError(f"{name} must be 0 or 1")
     return value == "1"
 
 
 def _gigabytes(env: dict[str, str], name: str, default: str) -> int:
     value = env.get(name, default)
     if not (value.isascii() and value.isdigit() and 1 <= int(value) <= 100_000):
-        raise ConfigError(f"{name} muss eine ganze Zahl ab 1 sein")
+        raise ConfigError(f"{name} must be a whole number of at least 1")
     return int(value) * 1024**3
 
 
@@ -43,14 +43,14 @@ def _internal_url(env: dict[str, str], name: str) -> str:
     value = env.get(name, "")
     parts = urlsplit(value)
     if value and (parts.scheme != "http" or not parts.hostname or parts.path or parts.query or parts.username):
-        raise ConfigError(f"{name} muss die Form http://dienst:port haben")
+        raise ConfigError(f"{name} must look like http://service:port")
     return value
 
 
 def _public_url(value: str) -> str:
     parts = urlsplit(value)
     if parts.scheme != "https" or not parts.hostname or parts.username:
-        raise ConfigError("SOURCE_URL muss mit https:// beginnen")
+        raise ConfigError("SOURCE_URL must start with https://")
     return value
 
 
@@ -87,11 +87,11 @@ class Settings:
         env = dict(os.environ if env is None else env)
         environment = env.get("ENVIRONMENT", "production")
         if environment not in ("production", "development"):
-            raise ConfigError("ENVIRONMENT muss production oder development sein")
+            raise ConfigError("ENVIRONMENT must be production or development")
         base_url = _read(env, "PUBLIC_BASE_URL").rstrip("/")
         parts = urlsplit(base_url)
         if parts.scheme not in ("http", "https") or not parts.hostname or parts.path or parts.query:
-            raise ConfigError("PUBLIC_BASE_URL muss eine Origin ohne Pfad sein")
+            raise ConfigError("PUBLIC_BASE_URL must be an origin without a path")
         settings = cls(
             environment=environment,
             base_url=base_url,
@@ -108,12 +108,12 @@ class Settings:
             source_url=_public_url(env.get("SOURCE_URL") or SOURCE_URL),
         )
         if len(settings.token_pepper) < 32:
-            raise ConfigError("TOKEN_PEPPER braucht mindestens 32 Zeichen")
+            raise ConfigError("TOKEN_PEPPER needs at least 32 characters")
         if settings.production:
             if parts.scheme != "https":
-                raise ConfigError("In Produktion ist HTTPS Pflicht")
+                raise ConfigError("HTTPS is mandatory in production")
             if not settings.database_url.startswith("postgresql+psycopg://"):
-                raise ConfigError("In Produktion ist PostgreSQL Pflicht")
+                raise ConfigError("PostgreSQL is mandatory in production")
         return settings
 
 

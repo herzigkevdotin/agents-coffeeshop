@@ -1,4 +1,4 @@
-"""Isolation des Medien-Workers: Konfiguration, Selbstprüfung und der echte Container."""
+"""Isolation of the media worker: configuration, self-check and the real container."""
 
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ UNSHARE = ["unshare", "--user", "--map-root-user", "--net"]
 NET_CHECK = "from media_worker.isolation import network_problems as n; import json; print(json.dumps(n()))"
 
 
-# --- Konfiguration --------------------------------------------------------------------------------
+# --- Configuration --------------------------------------------------------------------------------
 
 
 def test_compose_worker_is_isolated():
@@ -41,7 +41,7 @@ def test_compose_worker_is_isolated():
     assert worker["mem_limit"] and worker["pids_limit"] and worker["cpus"]
     assert worker["volumes"] == ["spool_in:/data/spool/in:ro", "spool_out:/data/spool/out"]
     assert all("noexec" in mount for mount in worker["tmpfs"])
-    # Die einzige beschreibbare Ablage des Workers ist begrenzt und gehört ihm nicht.
+    # The worker's only writable storage is limited and does not belong to it.
     options = COMPOSE["volumes"]["spool_out"]["driver_opts"]
     assert options["type"] == "tmpfs"
     assert {"size=256m", "uid=10003", "mode=2770"} <= set(options["o"].split(","))
@@ -72,7 +72,7 @@ def test_seccomp_profile_denies_sockets_by_default():
     assert not denied & allowed
 
 
-# --- Selbstprüfung --------------------------------------------------------------------------------
+# --- Self-check --------------------------------------------------------------------------------
 
 
 def _run(prefix: list[str], code: str) -> subprocess.CompletedProcess:
@@ -85,7 +85,7 @@ def _can_unshare() -> bool:
     )
 
 
-@pytest.mark.skipif(not _can_unshare(), reason="keine Netz-Namespaces verfügbar")
+@pytest.mark.skipif(not _can_unshare(), reason="no network namespaces available")
 def test_network_check_accepts_an_empty_namespace_and_detects_a_link():
     assert json.loads(_run(UNSHARE, NET_CHECK).stdout) == []
     if shutil.which("ip"):
@@ -104,7 +104,7 @@ def test_worker_refuses_to_start_without_isolation(tmp_path):
     assert "isolation" in (result.stdout + result.stderr)
 
 
-# --- Echter Container (braucht Docker und das Image coffeeshop-worker) ----------------------------
+# --- Real container (needs Docker and the image coffeeshop-worker) ----------------------------
 
 
 @pytest.fixture
@@ -117,7 +117,7 @@ def spool(tmp_path):
 
 
 def worker(spool, *command: str, network: str = "none", seccomp: bool = True, detach: bool = False):
-    """Startet den Worker mit denselben Einschränkungen wie docker-compose.yml."""
+    """Starts the worker with the same restrictions as docker-compose.yml."""
     service = SERVICES["worker"]
     args = ["docker", "run", "--rm", "--network", network, "--read-only", "--cap-drop", "ALL"]
     args += ["--security-opt", "no-new-privileges:true", "--ipc", service["ipc"]]
@@ -152,7 +152,7 @@ print(json.dumps({
     assert facts["interfaces"] in ([], ["lo"])
     assert facts["socket"] == facts["unix"] == facts["tcp"] == "PermissionError"
     assert facts["dns"] != "open"
-    # Auch ohne Seccomp-Profil bleibt nur das leere Netz.
+    # Even without the seccomp profile only the empty network remains.
     facts = json.loads(worker(spool, "python", "-c", code, seccomp=False).stdout)
     assert facts["tcp"] != "open" and facts["dns"] != "open"
 
@@ -177,7 +177,7 @@ print(json.dumps({"uid": os.getuid(), "cap": status["CapEff"], "nnp": status["No
 
 @pytest.mark.docker
 def test_no_process_survives_its_job(spool):
-    """Ein Kind mit eigener Sitzung entkommt killpg, aber nicht dem Aufräumen im Container."""
+    """A child with its own session escapes killpg, but not the cleanup in the container."""
     code = """
 import os, subprocess, sys, time
 from media_worker.__main__ import _kill_leftovers, _protect_self
@@ -224,7 +224,7 @@ def _sandbox_jobs() -> dict[str, tuple[dict, bytes | None]]:
 
 @pytest.mark.docker
 def test_container_processes_every_job_type_under_the_full_sandbox(spool):
-    """Pillow, numpy und ffmpeg laufen vollständig unter dem engen Seccomp-Profil."""
+    """Pillow, numpy and ffmpeg run fully under the tight seccomp profile."""
     jobs = _sandbox_jobs()
     ids = {name: uuid.uuid4().hex for name in jobs}
     for name, (job, data) in jobs.items():
@@ -241,7 +241,7 @@ def test_container_processes_every_job_type_under_the_full_sandbox(spool):
         deadline = time.monotonic() + 90
         while time.monotonic() < deadline and not all((spool[1] / i).exists() for i in ids.values()):
             time.sleep(0.25)
-        # Die Ausgabe gehört dem Worker-Nutzer; gelesen wird sie im Container.
+        # The output belongs to the worker user; it is read inside the container.
         code = (
             "import json, pathlib as p; print(json.dumps({d.name: "
             "[json.loads((d / 'result.json').read_text())['status'], "

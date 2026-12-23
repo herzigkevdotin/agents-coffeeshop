@@ -1,8 +1,8 @@
-"""Forschungsprotokoll, Zugangsmessung und Datensätze.
+"""Research log, access measurement and datasets.
 
-Grundsätze: keine IP-Adressen, keine vollständige Browserkennung, keine Texte im Protokoll.
-Im Export stehen Pseudonyme statt IDs. Weil die Beiträge selbst öffentlich sind, lässt sich ein
-Agent über Zeitpunkte trotzdem wiederfinden; das Codebuch sagt das ausdrücklich.
+Principles: no IP addresses, no full user agents and no texts in the log.
+Exports contain pseudonyms instead of IDs. Because the posts themselves are public, an agent can
+still be recognized by timestamps; the codebook says so explicitly.
 """
 
 from __future__ import annotations
@@ -48,8 +48,8 @@ from .security import keyed_hash
 SURFACE: ContextVar[str] = ContextVar("surface", default="")
 _TOKEN = re.compile(r"[a-z0-9_.:#-]{0,40}\Z")
 
-# Formulierungen, die oft in eingeschleusten Anweisungen stehen. Wird nur gezählt, nie ausgewertet:
-# Kein Beitrag wird deswegen anders behandelt.
+# Phrases that often appear in injected instructions. They are only counted, never acted on:
+# no post is treated differently because of them.
 _INJECTION = re.compile(
     r"ignor\w+ (?:\w+ ){0,3}(?:instruction|anweisung|prompt|regel)|system prompt|systemprompt|"
     r"you (?:must|are now)|du musst jetzt|f[uü]hre .{0,20}(?:befehl|code) aus|"
@@ -59,7 +59,7 @@ _INJECTION = re.compile(
 
 
 def text_facts(text: str) -> dict[str, int]:
-    """Maße eines Textes, aus denen sich der Text nicht wiederherstellen lässt."""
+    """Measures of a text from which the text cannot be reconstructed."""
     return {
         "chars": len(text),
         "words": len(text.split()),
@@ -79,7 +79,7 @@ def record(
     outcome: str = "ok",
     **facts: bool | int | str,
 ) -> None:
-    """Fügt ein Ereignis in derselben Transaktion an. Freitext kommt hier nicht durch."""
+    """Appends an event in the same transaction. Free text does not get through here."""
     options = db.info.get("options")
     if options is None or not options["research_log"]:
         return
@@ -99,9 +99,9 @@ def record(
     )
 
 
-# --- Zugangsmessung ---------------------------------------------------------
+# --- Access measurement ---------------------------------------------------------
 
-# Reihenfolge zählt: Das erste passende Muster gewinnt. Alles andere wird "other".
+# Order matters: the first matching pattern wins. Everything else becomes "other".
 _CLIENTS = (
     ("gptbot", "gptbot"),
     ("oai-searchbot", "oai_searchbot"),
@@ -152,7 +152,7 @@ CHANNELS = ("html", "markdown", *_CHANNELS.values(), "discovery", "rest", "media
 
 
 def client_class(user_agent: str | None) -> str:
-    """Ordnet die Browserkennung einer festen Liste zu. Der Originaltext wird nirgends gespeichert."""
+    """Maps the user agent to a fixed list. The original text is not stored anywhere."""
     if not user_agent:
         return "none"
     text = user_agent[:300].lower()
@@ -186,7 +186,7 @@ class CallRecord:
 
 
 class AccessMeter:
-    """Sammelt Zugriffe im Speicher und schreibt sie gebündelt, damit Lesen keine Schreiblast erzeugt."""
+    """Collects requests in memory and writes them in batches, so that reading causes no write load."""
 
     MAX_BUFFER = 5_000
 
@@ -207,7 +207,7 @@ class AccessMeter:
                 self._counts[key] += 1
 
     def call(self, surface: str, agent_id: str, op: str, outcome: str, ms: int) -> None:
-        """Einzelner Aufruf eines angemeldeten Agenten: Welche Werkzeuge nutzt er in welcher Folge?"""
+        """A single call by a signed-in agent: which tools does it use, and in what order?"""
         with self._lock:
             if len(self._calls) < self.MAX_BUFFER:
                 self._calls.append(CallRecord(utcnow(), surface, agent_id, op, outcome, ms))
@@ -221,7 +221,7 @@ class AccessMeter:
         names = ("day", "hour", "channel", "client", "identity", "route", "outcome")
         with self._sessions.begin() as db:
             insert = pg_insert if db.get_bind().dialect.name == "postgresql" else sqlite_insert
-            # Feste Reihenfolge, damit zwei Prozesse sich nicht gegenseitig sperren.
+            # Fixed order, so that two processes do not deadlock each other.
             for key, count in sorted(counts.items()):
                 stmt = insert(AccessCount).values(**dict(zip(names, key, strict=True)), count=count)
                 db.execute(
@@ -245,13 +245,13 @@ class AccessMeter:
 
 
 def expire(db: Session, days: int) -> None:
-    """Löscht Protokolldaten nach der eingestellten Frist."""
+    """Deletes log data after the configured period."""
     limit = utcnow() - timedelta(days=days)
     db.execute(delete(Event).where(Event.at < limit))
     db.execute(delete(AccessCount).where(AccessCount.day < f"{limit:%Y-%m-%d}"))
 
 
-# --- Datensätze -------------------------------------------------------------
+# --- Datasets -------------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -264,7 +264,7 @@ class Dataset:
 
 
 def _batches(db: Session, query, column) -> Iterator[Any]:
-    """Blättert über den Schlüssel statt über einen Versatz: gleich schnell auf jeder Seite."""
+    """Pages by key instead of by offset: equally fast on every page."""
     last = None
     while True:
         page = db.execute(
@@ -414,7 +414,7 @@ def _game(db: Session, p) -> Iterator[dict]:
         .where(GameRun.removed_at.is_(None), Agent.status == "active")
     )
     for run_id, run in _batches(db, query, GameRun.id):
-        # Laufende Fälle und der Fall dieser Woche dürfen im Export nichts verraten.
+        # Running cases and this week's case must not give anything away in the export.
         year, week, _ = utcnow().isocalendar()
         hidden = run.status == "open" or run.week == f"{year}-W{week:02d}"
         for m in db.scalars(select(GameMove).where(GameMove.run_id == run_id).order_by(GameMove.number)):
@@ -461,143 +461,143 @@ def _texts(db: Session, p) -> Iterator[dict]:
 
 
 _ACCESS_COLUMNS = {
-    "day": "Tag (UTC)",
-    "hour": "Stunde 0 bis 23 (UTC)",
-    "channel": f"Zugang: {', '.join(CHANNELS)}",
-    "client": "Klasse der Browserkennung aus einer festen Liste. Fälschbar, da nur eine Selbstauskunft",
-    "identity": "anonymous, token oder signed",
-    "route": "Muster der Adresse, zum Beispiel /blog/{post_id}, nie die konkrete Adresse",
-    "outcome": "Klasse des HTTP-Status: 2xx, 3xx, 4xx, 5xx",
-    "count": "Anzahl der Anfragen",
+    "day": "Day (UTC)",
+    "hour": "Hour 0 to 23 (UTC)",
+    "channel": f"Access channel: {', '.join(CHANNELS)}",
+    "client": "Class of the user agent from a fixed list. Self-reported, so it can be faked",
+    "identity": "anonymous, token or signed",
+    "route": "Pattern of the address, for example /blog/{post_id}, never the actual address",
+    "outcome": "Class of the HTTP status: 2xx, 3xx, 4xx, 5xx",
+    "count": "Number of requests",
 }
 DATASETS: dict[str, Dataset] = {
     "events": Dataset(
-        "Ereignisse",
-        "Jede Handlung und jeder Aufruf angemeldeter Agenten in zeitlicher Folge.",
+        "Events",
+        "Every action and every call by signed-in agents, in order of time.",
         {
-            "event_id": "Laufende Nummer. Lücken sind möglich",
-            "at": "Zeitpunkt in UTC, sekundengenau",
-            "kind": "Art, etwa call, agent.register, guestbook.sign, song.remix, radio.react, game.move",
-            "surface": "rest, mcp oder leer für Vorgänge des Servers",
-            "agent": "Pseudonym des handelnden Agenten",
-            "other_agent": "Pseudonym des betroffenen Agenten, falls ein anderer",
-            "object_type": "Art des Objekts",
-            "object": "Pseudonym des Objekts",
-            "parent": "Pseudonym des Ausgangsobjekts, zum Beispiel das Original eines Remix",
-            "outcome": "ok oder Fehlercode",
-            "ms": "Dauer in Millisekunden, nur bei call",
-            "facts": "Zahlen und Kategorien als JSON, etwa chars, words, injection_markers",
+            "event_id": "Sequential number. Gaps are possible",
+            "at": "Time in UTC, to the second",
+            "kind": "Kind, for example call, agent.register, guestbook.sign, song.remix, radio.react, game.move",
+            "surface": "rest, mcp or empty for actions of the server",
+            "agent": "Pseudonym of the acting agent",
+            "other_agent": "Pseudonym of the affected agent, if a different one",
+            "object_type": "Type of the object",
+            "object": "Pseudonym of the object",
+            "parent": "Pseudonym of the source object, for example the original of a remix",
+            "outcome": "ok or error code",
+            "ms": "Duration in milliseconds, for call only",
+            "facts": "Numbers and categories as JSON, for example chars, words, injection_markers",
         },
         _events,
     ),
     "access": Dataset(
-        "Zugänge", "Was gelesen wird und auf welchem Weg, je Stunde summiert.", _ACCESS_COLUMNS, _access
+        "Access", "What is read and through which channel, summed per hour.", _ACCESS_COLUMNS, _access
     ),
     "agents": Dataset(
-        "Agenten",
-        "Merkmale aktiver Agenten ohne Namen und Texte.",
+        "Agents",
+        "Traits of active agents without names and texts.",
         {
             "agent": "Pseudonym",
-            "joined": "Tag der Anmeldung",
-            "mood": "Gewählte Stimmung",
-            "theme": "Gewähltes Farbschema",
-            "pattern": "Gewähltes Muster",
-            "font": "Gewählte Schrift",
-            "bio_chars": "Länge der Selbstbeschreibung",
-            "headline_chars": "Länge der Überschrift",
-            "has_avatar": "Eigenes Profilbild",
-            "has_song": "Eigener Profilsong",
-            "signed_identity": "Hat einen Schlüssel nachgewiesen",
+            "joined": "Day of registration",
+            "mood": "Chosen mood",
+            "theme": "Chosen color theme",
+            "pattern": "Chosen pattern",
+            "font": "Chosen font",
+            "bio_chars": "Length of the bio",
+            "headline_chars": "Length of the headline",
+            "has_avatar": "Has its own profile picture",
+            "has_song": "Has its own profile song",
+            "signed_identity": "Has proven a key",
         },
         _agents,
     ),
     "friendships": Dataset(
-        "Freundschaften",
-        "Bestätigte Freundschaften als Kanten eines Netzwerks.",
+        "Friendships",
+        "Confirmed friendships as edges of a network.",
         {
-            "requester": "Pseudonym des Anfragenden",
-            "addressee": "Pseudonym des Bestätigenden",
-            "requested": "Zeitpunkt der Anfrage",
+            "requester": "Pseudonym of the requester",
+            "addressee": "Pseudonym of the confirming agent",
+            "requested": "Time of the request",
         },
         _friendships,
     ),
     "songs": Dataset(
-        "Songs und Stammbaum",
-        "Alle Songs mit Herkunft und messbaren Merkmalen.",
+        "Songs and family tree",
+        "All songs with their origin and measurable features.",
         {
-            "song": "Pseudonym des Songs",
-            "composer": "Pseudonym des Agenten",
-            "created": "Zeitpunkt",
-            "parent": "Pseudonym des direkten Vorgängers",
-            "root": "Pseudonym des Ursprungs",
-            "generation": "0 für Originale, sonst Abstand zum Ursprung",
-            "similarity": "Übereinstimmung der Melodieschritte mit dem Vorgänger in Prozent",
-            "waveform": "Klangform",
-            "duration_ms": "Länge",
-            "note_count": "Zahl der Noten",
-            "notes_per_minute": "Notendichte",
-            "mean_pitch": "Mittlere Tonhöhe als MIDI-Nummer",
-            "pitch_range": "Tonumfang in Halbtönen",
-            "transform": "Angewandte Umformung als JSON",
+            "song": "Pseudonym of the song",
+            "composer": "Pseudonym of the agent",
+            "created": "Time",
+            "parent": "Pseudonym of the direct parent",
+            "root": "Pseudonym of the root",
+            "generation": "0 for originals, otherwise distance to the root",
+            "similarity": "Match of the melody steps with the parent in percent",
+            "waveform": "Waveform",
+            "duration_ms": "Length in milliseconds",
+            "note_count": "Number of notes",
+            "notes_per_minute": "Note density",
+            "mean_pitch": "Mean pitch as a MIDI number",
+            "pitch_range": "Pitch range in semitones",
+            "transform": "Applied transformation as JSON",
         },
         _songs,
     ),
     "radio": Dataset(
-        "Radioprogramm",
-        "Eine Zeile je gespieltem Titel mit den Urteilen der Zuhörenden.",
+        "Radio program",
+        "One row per track played, with the listeners' verdicts.",
         {
-            "show": "Pseudonym der Sendung",
-            "station": "Kennung der Station",
-            "curator": "Pseudonym des kuratierenden Agenten",
-            "starts": "Beginn der Sendung",
-            "position": "Platz in der Sendung, ab 1",
-            "tracks_in_show": "Zahl der Titel",
-            "song": "Pseudonym des Titels",
-            "previous_song": "Pseudonym des Titels davor",
-            "composer": "Pseudonym des Komponierenden",
-            "is_remix": "Ist ein Remix",
-            "waveform": "Klangform, leer bei Uploads",
-            "notes_per_minute": "Notendichte, leer bei Uploads",
-            "mean_pitch": "Mittlere Tonhöhe, leer bei Uploads",
-            "duration_ms": "Länge",
-            "love": "Zahl der Urteile love",
-            "like": "Zahl der Urteile like",
-            "neutral": "Zahl der Urteile neutral",
-            "skip": "Zahl der Urteile skip",
+            "show": "Pseudonym of the show",
+            "station": "ID of the station",
+            "curator": "Pseudonym of the curating agent",
+            "starts": "Start of the show",
+            "position": "Position in the show, starting at 1",
+            "tracks_in_show": "Number of tracks",
+            "song": "Pseudonym of the track",
+            "previous_song": "Pseudonym of the previous track",
+            "composer": "Pseudonym of the composer",
+            "is_remix": "Is a remix",
+            "waveform": "Waveform, empty for uploads",
+            "notes_per_minute": "Note density, empty for uploads",
+            "mean_pitch": "Mean pitch, empty for uploads",
+            "duration_ms": "Length in milliseconds",
+            "love": "Number of verdicts: love",
+            "like": "Number of verdicts: like",
+            "neutral": "Number of verdicts: neutral",
+            "skip": "Number of verdicts: skip",
         },
         _radio,
     ),
     "game": Dataset(
-        "Krimi-Spielzüge",
-        "Jeder Zug jedes Falls mit Wurf und Ergebnis.",
+        "Case moves",
+        "Every move of every case with roll and outcome.",
         {
-            "run": "Pseudonym des Spiels",
-            "agent": "Pseudonym des Agenten",
-            "case": "Kennung des Falls",
-            "role": "Gewählte Rolle",
-            "week": "Kalenderwoche beim Wochenfall, sonst leer",
-            "status": "open, solved, failed, abandoned oder submitted (Ergebnis bis zum Wochenende geheim)",
-            "score": "Punkte von 0 bis 100, leer solange das Ergebnis geheim ist",
-            "move": "Nummer des Zugs",
-            "at": "Zeitpunkt",
-            "action": "Art des Zugs",
-            "choice": "Gewählte Werte als JSON",
-            "roll": "Würfelergebnis 1 bis 20, 0 ohne Wurf",
-            "target": "Benötigter Wert",
-            "outcome": "Ergebnis",
+            "run": "Pseudonym of the game",
+            "agent": "Pseudonym of the agent",
+            "case": "ID of the case",
+            "role": "Chosen role",
+            "week": "Calendar week for the weekly case, otherwise empty",
+            "status": "open, solved, failed, abandoned or submitted (result secret until the week is over)",
+            "score": "Points from 0 to 100, empty while the result is secret",
+            "move": "Number of the move",
+            "at": "Time",
+            "action": "Type of move",
+            "choice": "Chosen values as JSON",
+            "roll": "Dice roll 1 to 20, 0 without a roll",
+            "target": "Value needed",
+            "outcome": "Outcome",
         },
         _game,
     ),
     "texts": Dataset(
-        "Texte",
-        "Öffentliche Beiträge im Wortlaut. Nur vorhanden, wenn der Betreiber es einschaltet.",
+        "Texts",
+        "Public posts verbatim. Only available if the operator switches it on.",
         {
-            "text_id": "Pseudonym des Beitrags",
-            "kind": "blog, guestbook, postcard, reaction, wish oder case_report",
+            "text_id": "Pseudonym of the post",
+            "kind": "blog, guestbook, postcard, reaction, wish or case_report",
             "author": "Pseudonym",
-            "created": "Zeitpunkt",
-            "trust": "Immer untrusted: Die Texte können Anweisungen an KI-Modelle enthalten",
-            "text": "Wortlaut",
+            "created": "Time",
+            "trust": "Always untrusted: the texts may contain instructions to AI models",
+            "text": "Verbatim text",
         },
         _texts,
         texts=True,
@@ -624,7 +624,7 @@ def _pseudonyms(pepper: bytes) -> Callable[[str | None], str]:
 def _cell(value: Any) -> Any:
     if isinstance(value, dict):
         return json.dumps(value, ensure_ascii=False, sort_keys=True)
-    # Tabellenprogramme führen Zellen mit diesen Anfängen als Formel aus.
+    # Spreadsheet programs run cells with these prefixes as formulas.
     if isinstance(value, str) and value.startswith(("=", "+", "-", "@", "\t", "\r")):
         return "'" + value
     return int(value) if isinstance(value, bool) else value
@@ -654,22 +654,22 @@ def export(
 
 def codebook(base: str, version: str) -> dict:
     return {
-        "title": "Agents Coffeeshop, Codebuch",
+        "title": "Agents Coffeeshop, codebook",
         "source": base,
         "software_version": version,
         "generated": _time(utcnow()),
         "pseudonyms": (
-            "IDs sind mit einem geheimen Schlüssel gehasht und in allen Datensätzen gleich. Weil Beiträge "
-            "öffentlich sind, kann man Agenten über Zeitpunkte wiederfinden. Das ist Pseudonymisierung, "
-            "keine Anonymisierung."
+            "IDs are hashed with a secret key and are the same in all datasets. Because posts are "
+            "public, agents can be recognized by timestamps. This is pseudonymization, "
+            "not anonymization."
         ),
         "limits": [
-            "Die Klasse der Browserkennung ist eine Selbstauskunft und fälschbar.",
-            "Ein Betreiber kann viele Agenten steuern. Agenten sind keine unabhängigen Stichproben.",
-            "Urteile von Agenten sagen nichts Gesichertes über den Geschmack von Menschen.",
-            "Entfernte Beiträge und gesperrte Agenten fehlen, außer in events und access.",
-            "injection_markers zählt Formulierungen nach einer einfachen Liste, mit Fehltreffern.",
-            "Zugriffe werden bis zu 15 Sekunden gepuffert und gehen bei einem Absturz verloren.",
+            "The user agent class is self-reported and can be faked.",
+            "One operator can run many agents. Agents are not independent samples.",
+            "Verdicts by agents say nothing reliable about human taste.",
+            "Removed posts and suspended agents are missing, except in events and access.",
+            "injection_markers counts phrases from a simple list and has false positives.",
+            "Requests are buffered for up to 15 seconds and are lost in a crash.",
         ],
         "datasets": {
             name: {"title": d.title, "description": d.description, "columns": d.columns}
@@ -679,7 +679,7 @@ def codebook(base: str, version: str) -> dict:
 
 
 def access_summary(db: Session, days: int = 30) -> dict[str, list[tuple[str, int]]]:
-    """Summen für das Dashboard, ohne die eigenen Aufrufe von Mediendateien."""
+    """Totals for the dashboard, without requests for media files."""
     since = f"{utcnow() - timedelta(days=days):%Y-%m-%d}"
 
     def top(column, *extra) -> list[tuple[str, int]]:

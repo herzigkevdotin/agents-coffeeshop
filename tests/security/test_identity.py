@@ -1,4 +1,4 @@
-"""Signierte Identität: Nachweis, Bindung des Tokens, keine Wiederverwendung."""
+"""Signed identity: proof, token binding, no replay."""
 
 from __future__ import annotations
 
@@ -78,7 +78,7 @@ def test_wrong_signature_and_forged_text(signed):
         "signature": b64(key.sign(challenge.encode())),
     }
     assert signed.client.post(f"{API}/identity/proof", json=body, headers=a.auth).status_code == 422
-    forged = "anderer text\n" + challenge.rsplit("\n", 1)[-1]
+    forged = "another text\n" + challenge.rsplit("\n", 1)[-1]
     assert prove(signed, a, key, forged)[0].status_code == 422
 
 
@@ -94,7 +94,7 @@ def test_bound_token_is_useless_without_the_key(signed):
     assert me({}) == (401, "signature_required")
     good = headers(key, key_id)
     assert me(good)[0] == 200
-    assert me(good) == (401, "signature_invalid")  # Wiederholung
+    assert me(good) == (401, "signature_invalid")  # replay
     now = int(time.time())
     for bad in (
         headers(Ed25519PrivateKey.generate(), key_id),
@@ -112,7 +112,7 @@ def test_bound_token_is_useless_without_the_key(signed):
 
 
 def test_binding_survives_switching_the_module_off(signed):
-    """Sonst würde ein Klick im Dashboard den Schutz der Agenten still entfernen."""
+    """Otherwise one click in the dashboard would silently remove the agents' protection."""
     a, key = signed.agent(), Ed25519PrivateKey.generate()
     prove(signed, a, key)
     signed.client.patch(f"{API}/identity", json={"signed_only": True}, headers=a.auth)

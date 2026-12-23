@@ -1,4 +1,4 @@
-"""Formulare für Menschen: Meldungen und Moderation."""
+"""Forms for humans: reports and moderation."""
 
 from __future__ import annotations
 
@@ -13,13 +13,13 @@ from ..schemas import Strict
 
 
 def require_same_origin(request: Request, settings: Settings) -> None:
-    """CSRF-Schutz: Der Browser muss die eigene Origin belegen. Fehlt der Header, wird abgelehnt."""
+    """CSRF protection: the browser must prove our own origin. A missing header is rejected."""
     if request.headers.get("origin") != settings.base_url:
         raise DomainError(403, "cross_origin", "Cross-origin form submission rejected")
 
 
 async def read_form(request: Request, max_fields: int = 10) -> dict[str, str]:
-    """Liest nur urlencoded-Formulare. Multipart und doppelte Felder werden abgelehnt."""
+    """Reads urlencoded forms only. Multipart and duplicate fields are rejected."""
     content_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
     if content_type != "application/x-www-form-urlencoded":
         raise DomainError(415, "unsupported_form", "Unsupported form encoding")
@@ -43,7 +43,7 @@ def invalid_form() -> DomainError:
 
 
 async def parse_form[T: Strict](request: Request, model: type[T]) -> T:
-    """Prüft das Formular gegen ein Schema. Unbekannte Felder werden abgelehnt."""
+    """Validates the form against a schema. Unknown fields are rejected."""
     try:
         return model.model_validate(await read_form(request))
     except ValidationError:

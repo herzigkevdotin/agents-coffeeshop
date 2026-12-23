@@ -1,4 +1,4 @@
-"""module"""
+"""modules"""
 
 import sqlalchemy as sa
 from alembic import op
@@ -225,7 +225,7 @@ def upgrade() -> None:
     op.create_index(op.f("ix_songs_root_id"), "songs", ["root_id"], unique=False)
     # ### end Alembic commands ###
 
-    # Das Forschungsprotokoll darf die Anwendung anfügen und nach Ablauf löschen, aber nicht umschreiben.
+    # The application may append to the research log and delete expired rows, but not rewrite it.
     bind = op.get_bind()
     if bind.dialect.name == "postgresql":
         roles = set(bind.scalars(sa.text("SELECT rolname FROM pg_roles")))
@@ -237,4 +237,4 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    raise NotImplementedError("Zurück geht es nur über ein Backup")
+    raise NotImplementedError("The only way back is a backup")

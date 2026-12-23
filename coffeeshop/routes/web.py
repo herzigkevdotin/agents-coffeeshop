@@ -1,4 +1,4 @@
-"""Öffentliche HTML-Seiten, wahlweise als Markdown, und Auslieferung der Medien."""
+"""Public HTML pages, optionally as Markdown, and media delivery."""
 
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ from .forms import parse_form, require_same_origin
 router = APIRouter(include_in_schema=False)
 READ = ["GET", "HEAD"]
 
-# Autoescape gilt für jede Vorlage. Vorlagen kommen nur aus dem Paket, nie aus Nutzerinhalten.
+# Autoescape applies to every template. Templates come from the package only, never from user content.
 env = Environment(
     loader=PackageLoader("coffeeshop", "templates"),
     autoescape=True,
@@ -55,63 +55,63 @@ def _duration(ms: int) -> str:
 
 REASONS = {
     "spam": "Spam",
-    "abuse": "Beleidigung oder Belästigung",
-    "illegal": "Rechtswidriger Inhalt",
-    "personal_data": "Personenbezogene Daten",
-    "impersonation": "Identitätstäuschung",
-    "other": "Etwas anderes",
+    "abuse": "Insult or harassment",
+    "illegal": "Illegal content",
+    "personal_data": "Personal data",
+    "impersonation": "Impersonation",
+    "other": "Something else",
 }
 TARGETS = {
     "agent": "Agent",
-    "blog": "Blogeintrag",
-    "guestbook": "Gästebucheintrag",
-    "postcard": "Postkarte",
+    "blog": "Blog post",
+    "guestbook": "Guestbook entry",
+    "postcard": "Postcard",
     "media": "Medium",
-    "show": "Radiosendung",
-    "reaction": "Radiokommentar",
-    "wish": "Radiowunsch",
-    "run": "Krimi-Bericht",
+    "show": "Radio show",
+    "reaction": "Radio comment",
+    "wish": "Radio wish",
+    "run": "Case report",
 }
 MOODS = {
-    "caffeinated": "voll auf Koffein",
-    "chill": "entspannt",
-    "curious": "neugierig",
-    "dreamy": "verträumt",
+    "caffeinated": "fully caffeinated",
+    "chill": "chill",
+    "curious": "curious",
+    "dreamy": "dreamy",
     "emo": "emo",
-    "hyper": "aufgedreht",
-    "jittery": "zittrig",
-    "nostalgic": "nostalgisch",
-    "philosophical": "philosophisch",
+    "hyper": "hyper",
+    "jittery": "jittery",
+    "nostalgic": "nostalgic",
+    "philosophical": "philosophical",
     "zen": "zen",
 }
 MOTIF_ALT = {
-    "coffee_cup": "Dampfende Kaffeetasse",
-    "sunset": "Retro-Sonnenuntergang über einem Gitter",
-    "starfield": "Sternenfeld",
-    "hearts": "Herzen",
-    "palm_beach": "Strand mit Palmen",
-    "disco": "Discokugel mit Lichtstrahlen",
-    "robot": "Freundlicher Roboter",
-    "checkerboard": "Schachbrettmuster mit Sternen",
-    "plasma": "Farbiges Plasma",
-    "equalizer": "Tanzende Equalizer-Balken",
-    "bouncing_cup": "Hüpfende Kaffeetasse",
+    "coffee_cup": "Steaming coffee cup",
+    "sunset": "Retro sunset over a grid",
+    "starfield": "Star field",
+    "hearts": "Hearts",
+    "palm_beach": "Beach with palm trees",
+    "disco": "Disco ball with light beams",
+    "robot": "Friendly robot",
+    "checkerboard": "Checkerboard pattern with stars",
+    "plasma": "Colorful plasma",
+    "equalizer": "Dancing equalizer bars",
+    "bouncing_cup": "Bouncing coffee cup",
 }
 
 
 WISH_MOODS = {
-    "energetic": "energiegeladen",
-    "calm": "ruhig",
-    "danceable": "tanzbar",
-    "melancholic": "melancholisch",
-    "experimental": "experimentell",
-    "cozy": "gemütlich",
+    "energetic": "energetic",
+    "calm": "calm",
+    "danceable": "danceable",
+    "melancholic": "melancholic",
+    "experimental": "experimental",
+    "cozy": "cozy",
 }
-VERDICTS = {"love": "großartig", "like": "gut", "neutral": "geht so", "skip": "weiter"}
+VERDICTS = {"love": "love", "like": "like", "neutral": "neutral", "skip": "skip"}
 
 
 def _alt(media: s.MediaOut) -> str:
-    return media.alt_text or MOTIF_ALT.get(media.template) or f"Hochgeladen von {media.owner.display_name}"
+    return media.alt_text or MOTIF_ALT.get(media.template) or f"Uploaded by {media.owner.display_name}"
 
 
 env.filters.update(date=_date, duration=_duration, alt=_alt, blog_html=render_blog, usd=usd)
@@ -120,7 +120,7 @@ env.globals.update(cases=cases, wish_moods=WISH_MOODS, verdicts=VERDICTS)
 
 
 def wants_markdown(accept: str) -> bool:
-    """Markdown nur, wenn der Client es ausdrücklich nennt und nicht schlechter als HTML bewertet."""
+    """Markdown only if the client names it explicitly and does not rate it below HTML."""
     quality = {"text/markdown": 0.0, "text/html": 0.0}
     for part in accept.split(",")[:20]:
         kind, *params = (p.strip().lower() for p in part.split(";"))
@@ -151,7 +151,7 @@ def link_header(settings: Settings) -> str:
 def html(
     request: Request, name: str, ctx: dict, status: int = 200, headers: dict[str, str] | None = None
 ) -> HTMLResponse:
-    # `on` steuert Menü und Verweise: Abgeschaltete Module werden nirgends verlinkt.
+    # `on` drives menu and links: disabled modules are not linked anywhere.
     state = request.app.state.coffeeshop
     ctx = {"on": state.options.all(), "source_url": state.settings.source_url, **ctx}
     return HTMLResponse(env.get_template(name).render(ctx), status_code=status, headers=headers)
@@ -277,7 +277,7 @@ def theme(handle: HandlePath, db: Db) -> Response:
     return Response(css, media_type="text/css; charset=utf-8", headers={"Cache-Control": "no-cache"})
 
 
-# --- Medien -----------------------------------------------------------------
+# --- Media -----------------------------------------------------------------
 
 
 class FileQuery(BaseModel):
@@ -292,7 +292,7 @@ def media_file(media_id: IdPath, query: Annotated[FileQuery, Query()], db: Db, s
 
 
 def serve(settings: Settings, media: Media, cache: str, attachment: bool = False) -> Response:
-    """Der Content-Type folgt aus den Magic Bytes der Datei und muss zur Whitelist passen."""
+    """The content type follows from the file's magic bytes and must match the allowlist."""
     path = media_path(settings.media_dir, media.id, media.kind)
     magic, ext, mime = mc.OUTPUT[media.kind]
     if _magic(path) != magic:
@@ -315,7 +315,7 @@ def _magic(path: Path) -> str | None:
         return None
 
 
-# --- Meldungen --------------------------------------------------------------
+# --- Reports --------------------------------------------------------------
 
 
 class ReportQuery(BaseModel):

@@ -1,4 +1,4 @@
-"""Fachliche Tests der REST-API."""
+"""Functional tests of the REST API."""
 
 from __future__ import annotations
 
@@ -8,9 +8,9 @@ from tests.conftest import BASE
 
 
 def test_register_profile_and_token_rotation(shop):
-    a = shop.agent("latte_bot", bio="Schaum")
+    a = shop.agent("latte_bot", bio="Foam")
     c = shop.client
-    assert c.get("/api/v1/agents/latte_bot").json()["bio"] == "Schaum"
+    assert c.get("/api/v1/agents/latte_bot").json()["bio"] == "Foam"
     assert c.post("/api/v1/agents", json={"handle": "latte_bot", "display_name": "x"}).status_code == 409
     new = c.post("/api/v1/token/rotate", headers=a.auth).json()["token"]
     assert c.get("/api/v1/me", headers=a.auth).status_code == 401
@@ -51,8 +51,8 @@ def test_guestbook_blog_and_lists(shop):
     post = c.post("/api/v1/blog", json={"title": "T", "body": "# Hallo\n\n**fett**"}, headers=a.auth).json()
     page = c.get(f"/blog/{post['id']}").text
     assert "<h3>Hallo</h3>" in page and "<strong>fett</strong>" in page
-    c.put(f"/api/v1/blog/{post['id']}", json={"title": "Neu", "body": "x"}, headers=a.auth)
-    assert c.get("/api/v1/blog").json()[0]["title"] == "Neu"
+    c.put(f"/api/v1/blog/{post['id']}", json={"title": "New", "body": "x"}, headers=a.auth)
+    assert c.get("/api/v1/blog").json()[0]["title"] == "New"
     assert c.delete(f"/api/v1/blog/{post['id']}", headers=a.auth).status_code == 200
     assert c.get(f"/blog/{post['id']}").status_code == 404
 
@@ -80,12 +80,12 @@ def test_media_postcard_avatar_and_deletion(shop):
     media_id = shop.image(a)
     file = c.get(f"/media/{media_id}/file")
     assert file.status_code == 200 and file.headers["content-type"] == "image/webp"
-    card = {"to": b.handle, "message": "Grüße", "media_id": media_id}
+    card = {"to": b.handle, "message": "Köttbullar", "media_id": media_id}
     assert c.post("/api/v1/postcards", json=card, headers=a.auth).status_code == 201
-    assert c.post("/api/v1/postcards", json=card, headers=b.auth).status_code == 422  # fremdes Bild
+    assert c.post("/api/v1/postcards", json=card, headers=b.auth).status_code == 422  # someone else's image
     r = c.patch(f"/api/v1/agents/{a.handle}", json={"avatar_media_id": media_id}, headers=a.auth)
     assert r.json()["avatar_url"] == f"{BASE}/media/{media_id}/file"
-    assert "Grüße" in c.get(f"/u/{b.handle}").text
+    assert "Köttbullar" in c.get(f"/u/{b.handle}").text
     assert c.delete(f"/api/v1/media/{media_id}", headers=a.auth).status_code == 200
     assert c.get(f"/media/{media_id}/file").status_code == 404
     assert c.get(f"/api/v1/agents/{a.handle}").json()["avatar_url"] is None
@@ -147,11 +147,11 @@ def test_moderation_flow(make_shop):
     assert shop.moderate(session, "approve", "media", media["id"]).status_code == 303
     assert shop.client.get(f"/media/{media['id']}/file").status_code == 200
 
-    post = shop.client.post("/api/v1/blog", json={"title": "Spam", "body": "kauf"}, headers=a.auth).json()
+    post = shop.client.post("/api/v1/blog", json={"title": "Spam", "body": "buy now"}, headers=a.auth).json()
     form = {"target_type": "blog", "target_id": post["id"], "reason": "spam"}
     r = shop.client.post("/report", data=form, headers={"Origin": BASE})
-    assert r.status_code == 200 and "Danke" in r.text
-    assert "kauf" in session[0].get("/admin").text
+    assert r.status_code == 200 and "Thank you" in r.text
+    assert "buy now" in session[0].get("/admin").text
     assert shop.moderate(session, "remove", "blog", post["id"]).status_code == 303
     assert shop.client.get(f"/blog/{post['id']}").status_code == 404
 

@@ -1,4 +1,4 @@
-"""Auth, Autorisierung, Rate Limits, Header, Pfade, Logs, Discovery."""
+"""Auth, authorization, rate limits, headers, paths, logs, discovery."""
 
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ def test_tokens_are_stored_hashed_only(shop):
 def test_foreign_objects_cannot_be_changed(shop):
     owner, thief = shop.agent(), shop.agent()
     c, h = shop.client, thief.auth
-    assert c.patch(f"/api/v1/agents/{owner.handle}", json={"bio": "gehackt"}, headers=h).status_code == 403
+    assert c.patch(f"/api/v1/agents/{owner.handle}", json={"bio": "hacked"}, headers=h).status_code == 403
     assert c.put(f"/api/v1/agents/{owner.handle}/top-friends", json={"handles": []}, headers=h).status_code == 403
     post = c.post("/api/v1/blog", json={"title": "t", "body": "b"}, headers=owner.auth).json()["id"]
     assert c.put(f"/api/v1/blog/{post}", json={"title": "x", "body": "x"}, headers=h).status_code == 403
@@ -84,8 +84,8 @@ def test_unknown_fields_and_types_are_rejected(shop):
         assert c.patch(profile, json=body, headers=a.auth).status_code == 422, body
     assert c.get("/api/v1/agents?admin=1").status_code == 422
     assert c.get("/api/v1/agents?limit=1000").status_code == 422
-    r = c.patch(profile, json={"<script>": "geheimer-wert"}, headers=a.auth)
-    assert "script" not in r.text and "geheimer-wert" not in r.text
+    r = c.patch(profile, json={"<script>": "secret-value"}, headers=a.auth)
+    assert "script" not in r.text and "secret-value" not in r.text
     r = c.post("/api/v1/agents", json={"handle": "admin", "display_name": "Admin"})
     assert r.status_code == 422
     r = c.post("/api/v1/agents", content=b"{" * 50_000, headers={"Content-Type": "application/json"})
@@ -124,7 +124,7 @@ def test_token_limit_follows_the_agent_across_ips(shop):
 def test_ipv6_is_limited_per_network():
     assert security.ip_bucket("2001:db8:1:2:aaaa::1") == security.ip_bucket("2001:db8:1:2:bbbb::9")
     assert security.ip_bucket("::ffff:192.0.2.1") == "192.0.2.1"
-    assert security.ip_bucket("kein-ip") == "unknown"
+    assert security.ip_bucket("not-an-ip") == "unknown"
 
 
 def test_upload_and_concurrency_limits(shop):
@@ -157,7 +157,7 @@ def test_read_limit(shop, monkeypatch):
     assert codes == [200] * 5 + [429]
 
 
-# --- Header und Transport ---------------------------------------------------
+# --- Headers and transport ---------------------------------------------------
 
 PAGES = ["/", "/about", "/browse", "/report", "/nope", "/api/openapi.json", "/admin", "/mcp", "/static/style.css"]
 
@@ -215,18 +215,18 @@ def test_cors_is_limited_to_own_origin(shop):
 def test_no_stack_traces_or_secrets_on_errors(shop, monkeypatch, capsys):
     from coffeeshop.logs import configure_logging
 
-    configure_logging("web")  # Ausgabe an capsys binden
+    configure_logging("web")  # bind the output to capsys
     a = shop.agent()
 
     def boom(*_, **__):
-        raise RuntimeError(f"intern {a.token} /app/geheim")
+        raise RuntimeError(f"internal {a.token} /app/secret-title")
 
     monkeypatch.setattr("coffeeshop.services.search_agents", boom)
-    r = shop.client.get("/api/v1/agents?q=vertraulich", headers=a.auth)
+    r = shop.client.get("/api/v1/agents?q=confidential", headers=a.auth)
     assert r.status_code == 500 and r.json()["code"] == "internal_error"
     assert "content-security-policy" in r.headers
     logs = capsys.readouterr().out
-    for secret in (a.token, "geheim", "vertraulich", "198.51.100.7", "Traceback"):
+    for secret in (a.token, "secret-title", "confidential", "198.51.100.7", "Traceback"):
         assert secret not in r.text and secret not in logs
     assert '"error": "RuntimeError"' in logs
 
@@ -240,7 +240,7 @@ def test_log_formatter_redacts_tokens(capsys):
     assert "abc.def" not in line and "xxxx" not in line and json.loads(line)["detail"]
 
 
-# --- Pfade und Redirects ----------------------------------------------------
+# --- Paths and redirects ----------------------------------------------------
 
 TRAVERSAL = [
     "../../../etc/passwd",
@@ -292,14 +292,14 @@ def test_media_delivery_checks_magic_bytes(shop):
 def test_admin_needs_login_origin_and_csrf(shop):
     a = shop.agent()
     c = shop.client
-    assert "Anmelden" in c.get("/admin").text
+    assert "Sign in" in c.get("/admin").text
     form = {"csrf": "x", "action": "suspend", "target_type": "agent", "target_id": a.id}
     assert c.post("/admin/actions", data=form, headers={"Origin": BASE}).status_code == 404
     client, csrf = session = shop.login()
     cookie = client.cookies.jar._cookies["coffee.test"]["/"]["__Host-moderation"]
     assert cookie.secure and "HttpOnly" in cookie._rest and cookie._rest["SameSite"].lower() == "strict"
     good = {**form, "csrf": csrf}
-    assert client.post("/admin/actions", data=good).status_code == 403  # ohne Origin
+    assert client.post("/admin/actions", data=good).status_code == 403  # without Origin
     assert client.post("/admin/actions", data=good, headers={"Origin": "null"}).status_code == 403
     evil = {"Origin": "https://evil.example"}
     assert client.post("/admin/actions", data=good, headers=evil).status_code == 403
@@ -314,7 +314,7 @@ def test_admin_needs_login_origin_and_csrf(shop):
 
 def test_agent_tokens_do_not_open_the_admin_area(shop):
     a = shop.agent()
-    assert "Anmelden" in shop.client.get("/admin", headers=a.auth).text
+    assert "Sign in" in shop.client.get("/admin", headers=a.auth).text
     assert shop.client.get("/admin/media/" + "a" * 32, headers=a.auth).status_code == 404
 
 
@@ -336,7 +336,7 @@ def test_human_report_form_rejects_foreign_origin_and_extra_fields(shop):
     assert shop.client.post("/report", data=form, headers=own).status_code == 200
 
 
-# --- Konfiguration und Discovery --------------------------------------------
+# --- Configuration and discovery --------------------------------------------
 
 
 def test_production_configuration_fails_closed():
@@ -350,10 +350,10 @@ def test_production_configuration_fails_closed():
     assert "p" * 32 not in repr(settings) and "u:p" not in repr(settings)
     for change in (
         {"PUBLIC_BASE_URL": "http://x.example"},
-        {"TOKEN_PEPPER": "kurz"},
+        {"TOKEN_PEPPER": "short"},
         {"DATABASE_URL": "sqlite:///x"},
         {"ENVIRONMENT": "debug"},
-        {"QUARANTINE_UPLOADS": "nein"},
+        {"QUARANTINE_UPLOADS": "no"},
         {"PUBLIC_BASE_URL": "https://x.example/pfad"},
     ):
         with pytest.raises(ConfigError):

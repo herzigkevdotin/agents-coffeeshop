@@ -1,6 +1,6 @@
-"""Erzeugt die statischen Bilder der Plattform (Logo, Platzhalter, Kachelmuster).
+"""Creates the platform's static images (logo, placeholder, tile patterns).
 
-Aufruf: .venv/bin/python -m scripts.make_static
+Usage: .venv/bin/python -m scripts.make_static
 """
 
 from pathlib import Path

@@ -1,8 +1,8 @@
-"""x402: Freikontingente, Guthaben und Abrechnung.
+"""x402: free quotas, credits and billing.
 
-Ablauf: Eine Aktion verbraucht erst das Freikontingent, dann ein Guthaben. Fehlt beides, antwortet
-der Server mit 402 und dem Preis. Mit Zahlung wird zuerst gebucht und dann geliefert. Scheitert die
-Lieferung danach, bleibt das Guthaben erhalten: Niemand zahlt zweimal für dieselbe Sache.
+Flow: an action first uses the free quota, then a credit. Without either, the server answers
+402 with the price. With a payment it settles first and delivers second. If delivery then
+fails, the credit remains: nobody pays twice for the same thing.
 """
 
 from __future__ import annotations
@@ -39,7 +39,7 @@ DAY = timedelta(hours=24)
 
 
 class PaymentRequired(DomainError):
-    """402 mit den Zahlungsbedingungen. REST und MCP verpacken sie nach der x402-Spezifikation."""
+    """402 with the payment terms. REST and MCP wrap them as the x402 specification says."""
 
     def __init__(self, product: str, wanted: dict[str, Any], reason: str = ""):
         message = f"{PRODUCTS[product][1]}. Price: {usd(int(wanted['amount']))} USD in USDC"
@@ -81,7 +81,7 @@ def _invalid(code: str = "invalid_payload") -> DomainError:
 
 
 class CashierClient:
-    """Spricht nur mit der Kasse im internen Netz. Die Adresse kommt aus der Umgebung."""
+    """Talks only to the cashier on the internal network. The address comes from the environment."""
 
     def __init__(self, url: str):
         self._netloc = urlsplit(url).netloc if url else ""
@@ -111,14 +111,14 @@ class CashierClient:
                 "reason": reason,
                 "transaction": k.transaction_id(answer["transaction"]),
             }
-        except (ConnectionRefusedError, socket.gaierror):  # nie angekommen, also sicher nichts gebucht
+        except (ConnectionRefusedError, socket.gaierror):  # never arrived, so certainly nothing settled
             return {"status": "failed", "reason": "cashier_unavailable", "transaction": ""}
         except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException):
             return {"status": "unclear", "reason": "cashier_silent", "transaction": ""}
 
     def _call(self, method: str, path: str, body: dict | None, seconds: float) -> dict[str, Any]:
         if not self._netloc:
-            raise OSError("keine Kasse eingerichtet")
+            raise OSError("no cashier configured")
         connection = http.client.HTTPConnection(self._netloc, timeout=seconds)
         try:
             data = json.dumps(body).encode() if body is not None else None
@@ -145,7 +145,7 @@ class Payments:
         self._limiter = limiter
         self._pepper = pepper
         self.cashier = cashier
-        # Eine langsame Gegenstelle darf nicht alle Arbeitsplätze des Servers belegen.
+        # A slow counterpart must not occupy all worker threads of the server.
         self._slots = threading.BoundedSemaphore(4)
 
     def charged(self, product: str) -> bool:
@@ -176,7 +176,7 @@ class Payments:
         }
 
     def consume(self, db: Session, agent_id: str, product: str, object_id: str) -> None:
-        """Bucht Freikontingent oder Guthaben. Muss in derselben Transaktion laufen wie die Aktion."""
+        """Uses free quota or credit. Must run in the same transaction as the action."""
         if not self.charged(product):
             return
         serialize(db, f"quota-{agent_id}")
@@ -203,7 +203,7 @@ class Payments:
     def run[T](
         self, agent_id: str, ip: str, payment: Any, action: Callable[[], T]
     ) -> tuple[T, dict[str, Any] | None]:
-        """Führt die Aktion aus. Eine mitgeschickte Zahlung wird nur gebucht, wenn sie nötig ist."""
+        """Runs the action. An attached payment is only settled if it is needed."""
         try:
             return action(), None
         except PaymentRequired as need:
@@ -259,7 +259,7 @@ class Payments:
     def _reserve(
         self, agent_id: str, product: str, amount: int, network: str, nonce_hash: str
     ) -> tuple[str, dict[str, Any] | None]:
-        """Belegt die Zahlung, bevor Geld fließt. Dieselbe Vollmacht kommt kein zweites Mal durch."""
+        """Reserves the payment before money moves. The same authorization never passes twice."""
         row = Payment(agent_id=agent_id, product=product, amount=amount, network=network, nonce_hash=nonce_hash)
         try:
             with self._sessions.begin() as db:
@@ -300,13 +300,13 @@ def _receipt(transaction: str, network: str, payer: str | None) -> dict[str, Any
 
 
 def refund(db: Session, object_id: str) -> None:
-    """Gibt Kontingent oder Guthaben zurück, wenn die bezahlte Sache nicht geliefert wurde."""
+    """Returns quota or credit if the paid item was not delivered."""
     db.execute(delete(QuotaUse).where(QuotaUse.object_id == object_id))
     db.execute(update(Payment).where(Payment.object_id == object_id).values(used_at=None, object_id=None))
 
 
 def tidy(db: Session) -> None:
-    """Unterbrochene Buchungen gelten als ungeklärt, nie als bezahlt oder gescheitert."""
+    """Interrupted settlements count as unresolved, never as paid or failed."""
     now = utcnow()
     stuck = (Payment.status == "settling", Payment.created_at < now - timedelta(minutes=5))
     db.execute(update(Payment).where(*stuck).values(status="unclear", error="interrupted"))
@@ -314,7 +314,7 @@ def tidy(db: Session) -> None:
 
 
 def resolve(db: Session, payment_id: str, paid: bool) -> None:
-    """Entscheidung des Betreibers nach einem Blick in die Blockchain."""
+    """The operator's decision after a look at the blockchain."""
     row = db.get(Payment, payment_id, with_for_update={"of": Payment})
     if row is None or row.status != "unclear":
         raise DomainError(422, "invalid_action", "Only unclear payments can be resolved")

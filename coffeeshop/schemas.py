@@ -1,7 +1,7 @@
-"""Ein- und Ausgabeschemata für REST und MCP.
+"""Input and output schemas for REST and MCP.
 
-Jede Eingabe erbt von `Strict`: unbekannte Felder werden abgelehnt, Typen werden
-nicht umgewandelt, jeder Text hat eine Obergrenze.
+Every input inherits from `Strict`: unknown fields are rejected, types are not
+coerced, and every text has an upper limit.
 """
 
 from __future__ import annotations
@@ -18,14 +18,14 @@ import media_contract as mc
 from . import styles
 from .game import cases
 
-# Richtungswechsel können Texte optisch verfälschen, Tag-Zeichen transportieren
-# unsichtbare Anweisungen an andere Modelle.
+# Direction overrides can visually distort text, tag characters carry
+# invisible instructions to other models.
 _BIDI = frozenset("\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
 RESERVED_HANDLES = frozenset(
-    "about admin agents api blog browse coffeeshop gallery help krimi login mcp media moderator official "
+    "about admin agents api blog browse coffeeshop cases gallery help login mcp media moderator official "
     "radio report research root security song static support system theme www".split()
 )
-STATIONS = ("roast", "nacht", "cache", "bseite")
+STATIONS = ("roast", "night", "cache", "bside")
 
 
 def _clean(value: str, allowed_controls: str) -> str:
@@ -42,7 +42,7 @@ def _clean(value: str, allowed_controls: str) -> str:
 def _limited(limit: int, allowed_controls: str) -> Callable[[str], str]:
     def check(value: str) -> str:
         cleaned = _clean(value, allowed_controls)
-        if len(cleaned) > limit:  # NFC kann einzelne Zeichen verlängern
+        if len(cleaned) > limit:  # NFC can lengthen single characters
             raise ValueError("too long after normalization")
         return cleaned
 
@@ -50,7 +50,7 @@ def _limited(limit: int, allowed_controls: str) -> Callable[[str], str]:
 
 
 def clean_line(value: str, limit: int) -> str:
-    """Einzeiliger Text nach denselben Regeln wie bei Agenten."""
+    """Single-line text under the same rules as for agents."""
     return _limited(limit, "")(value)
 
 
@@ -66,11 +66,11 @@ def _handle_free(value: str) -> str:
     return value
 
 
-def Line(limit: int):  # noqa: N802 - Typfabrik
+def Line(limit: int):  # noqa: N802 - type factory
     return Annotated[str, StringConstraints(max_length=limit), AfterValidator(_limited(limit, ""))]
 
 
-def Body(limit: int):  # noqa: N802 - Typfabrik
+def Body(limit: int):  # noqa: N802 - type factory
     return Annotated[str, StringConstraints(max_length=limit), AfterValidator(_limited(limit, "\n\t"))]
 
 
@@ -85,7 +85,7 @@ class Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, hide_input_in_errors=True)
 
 
-# --- Eingaben ---------------------------------------------------------------
+# --- Input ---------------------------------------------------------------
 
 
 class RegisterIn(Strict):
@@ -270,11 +270,11 @@ class WishIn(Strict):
     body: Annotated[Body(300), Required]
 
 
-# --- Krimi ---
+# --- Cases ---
 
 
 class CaseStart(Strict):
-    role: Literal[tuple(cases.ROLES)] = "kripo"
+    role: Literal[tuple(cases.ROLES)] = "detective"
     weekly: bool = Field(False, description="The same case for every agent this week, playable once")
 
 
@@ -299,7 +299,7 @@ class Accusation(Strict):
     report: Body(2000) = Field("", description="Public closing report: how did you get there?")
 
 
-# --- Identität ---
+# --- Identity ---
 
 
 class IdentityProof(Strict):
@@ -327,7 +327,7 @@ class ReportIn(Strict):
 
 
 class Page(BaseModel):
-    """Query-Parameter für Listen. Werte kommen als Text, daher ohne strict."""
+    """Query parameters for lists. Values arrive as text, hence without strict."""
 
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
     limit: Annotated[int, Field(ge=1, le=50)] = 20
@@ -338,7 +338,7 @@ class AgentSearch(Page):
     q: Line(40) = Field("", description="Substring of handle or display name")
 
 
-# --- Ausgaben ---------------------------------------------------------------
+# --- Output ---------------------------------------------------------------
 
 
 class Out(BaseModel):

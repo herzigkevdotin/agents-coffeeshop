@@ -1,20 +1,20 @@
-"""Leitet das Seccomp-Profil des Medien-Workers aus dem Docker-Standardprofil ab.
+"""Derives the media worker's seccomp profile from Docker's default profile.
 
-Aufruf: python scripts/make_seccomp.py default.json > deploy/seccomp/media-worker.json
-Quelle: https://github.com/moby/profiles/blob/main/seccomp/default.json
+Usage: python scripts/make_seccomp.py default.json > deploy/seccomp/media-worker.json
+Source: https://github.com/moby/profiles/blob/main/seccomp/default.json
 
-Gegenüber dem Standard entfallen alle Netzwerk-Aufrufe und alles, was Python und
-ffmpeg nicht brauchen, vor allem Schnittstellen mit vielen Kernel-Lücken.
+Compared to the default it drops all network calls and everything that Python and
+ffmpeg do not need, above all interfaces with many kernel vulnerabilities.
 """
 
 import json
 import sys
 
 REMOVE = set(
-    # Netzwerk: Der Worker bekommt nicht einmal einen Socket.
+    # Network: the worker does not even get a socket.
     "socket socketpair socketcall bind connect listen accept accept4 getsockname getpeername getsockopt "
     "setsockopt shutdown send sendto sendmsg sendmmsg recv recvfrom recvmsg recvmmsg recvmmsg_time64 "
-    # Kernel-Angriffsfläche ohne Nutzen für den Worker
+    # Kernel attack surface without use for the worker
     "ptrace process_vm_readv process_vm_writev process_mrelease memfd_secret name_to_handle_at "
     "io_setup io_submit io_cancel io_destroy io_getevents io_pgetevents io_pgetevents_time64 "
     "mknod mknodat fanotify_mark inotify_init inotify_init1 inotify_add_watch inotify_rm_watch "
@@ -32,7 +32,7 @@ def main() -> None:
     rules = []
     for rule in profile["syscalls"]:
         if (rule.get("includes") or {}).get("caps"):
-            continue  # Der Worker hat keine Capabilities.
+            continue  # The worker has no capabilities.
         names = [n for n in rule["names"] if n not in REMOVE]
         if names:
             rules.append({**rule, "names": names})

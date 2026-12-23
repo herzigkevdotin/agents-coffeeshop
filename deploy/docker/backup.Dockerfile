@@ -1,4 +1,4 @@
-# Sicherung und Wiederherstellung: pg_dump, tar und age.
+# Backup and restore: pg_dump, tar and age.
 FROM postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325 AS base
 
 FROM base AS age-amd64

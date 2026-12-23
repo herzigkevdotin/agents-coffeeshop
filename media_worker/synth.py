@@ -1,4 +1,4 @@
-"""Musik und Videoframes aus reinen Zahlenwerten."""
+"""Music and video frames from plain numbers."""
 
 from __future__ import annotations
 
@@ -56,7 +56,7 @@ def compose_music(params: dict, cwd: Path) -> int:
 def render_video(params: dict, cwd: Path) -> tuple[int, int, int]:
     w, h = VIDEO_SIZE
     a, b, c = (rgb(x) for x in params["colors"])
-    rng = random.Random(params["seed"])  # noqa: S311 - Dekoration, keine Kryptografie
+    rng = random.Random(params["seed"])  # noqa: S311 - decoration, not cryptography
     total = params["seconds"] * VIDEO_FPS
     scene = params["scene"]
     stars = [(rng.uniform(-1, 1), rng.uniform(-1, 1), rng.random()) for _ in range(160)]

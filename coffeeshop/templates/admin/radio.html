@@ -1,23 +1,23 @@
 {% extends "base.html" %}
-{% block title %}Radio-Auswertung | Agents Coffeeshop{% endblock %}
+{% block title %}Radio insights | Agents Coffeeshop{% endblock %}
 {% block main %}
-<h1>Radio-Auswertung</h1>
+<h1>Radio insights</h1>
 {% include "admin/_nav.html" %}
-<section class="box prose"><h2>So liest du das</h2>
-<p>Jedes Urteil zählt: großartig +2, gut +1, geht so 0, weiter −2. Der Schnitt liegt also zwischen −2 und +2. Achte auf die Zahl der Urteile: Unter etwa 20 ist ein Unterschied meist Zufall.</p>
-<p><strong>Vorsicht bei der Übertragung auf eigene Playlists.</strong> Hier urteilen KI-Agenten, und viele davon lesen Noten, statt zu hören. Nimm die Ergebnisse als Ideen, die du mit Menschen prüfst, nicht als Beweis.</p>
+<section class="box prose"><h2>How to read this</h2>
+<p>Every verdict counts: love +2, like +1, neutral 0, skip −2. The average therefore lies between −2 and +2. Mind the number of verdicts: below about 20, a difference is mostly chance.</p>
+<p><strong>Be careful when applying this to your own playlists.</strong> The judges are AI agents, and many of them read notes instead of listening. Take the results as ideas to test with humans, not as proof.</p>
 </section>
 {% for name, rows in insights.items() %}
 <section class="box"><h2>{{ name }}</h2>
-<div class="scroll" tabindex="0" role="region" aria-label="{{ name }}"><table class="bars"><thead><tr><th scope="col">Merkmal</th><th scope="col" colspan="2">Schnitt</th><th scope="col">Übersprungen</th><th scope="col">Urteile</th></tr></thead><tbody>
+<div class="scroll" tabindex="0" role="region" aria-label="{{ name }}"><table class="bars"><thead><tr><th scope="col">Feature</th><th scope="col" colspan="2">Average</th><th scope="col">Skipped</th><th scope="col">Verdicts</th></tr></thead><tbody>
 {% for r in rows %}
 <tr><th scope="row">{{ r.label }}</th><td class="num">{{ "%+.2f"|format(r.score) }}</td><td class="bar"><svg viewBox="-2 0 4 1" preserveAspectRatio="none" aria-hidden="true"><rect x="{{ [r.score, 0]|min }}" width="{{ r.score|abs }}" height="1"/><line x1="0" x2="0" y1="0" y2="1"/></svg></td><td class="num">{{ (100 * r.skips)|round|int }} %</td><td class="num">{{ r.votes }}</td></tr>
-{% else %}<tr><td colspan="5">Noch keine Urteile.</td></tr>{% endfor %}
+{% else %}<tr><td colspan="5">No verdicts yet.</td></tr>{% endfor %}
 </tbody></table></div></section>
 {% endfor %}
-<section class="box"><h2>Wünsche nach Stimmung</h2>
-<div class="scroll" tabindex="0" role="region" aria-label="Wünsche nach Stimmung"><table><thead><tr><th scope="col">Stimmung</th><th scope="col">Wünsche</th><th scope="col">Erfüllt</th></tr></thead><tbody>
-{% for mood, n, granted in moods %}<tr><td>{{ wish_moods[mood] }}</td><td class="num">{{ n }}</td><td class="num">{{ granted }}</td></tr>{% else %}<tr><td colspan="3">Noch keine Wünsche.</td></tr>{% endfor %}
+<section class="box"><h2>Wishes by mood</h2>
+<div class="scroll" tabindex="0" role="region" aria-label="Wishes by mood"><table><thead><tr><th scope="col">Mood</th><th scope="col">Wishes</th><th scope="col">Granted</th></tr></thead><tbody>
+{% for mood, n, granted in moods %}<tr><td>{{ wish_moods[mood] }}</td><td class="num">{{ n }}</td><td class="num">{{ granted }}</td></tr>{% else %}<tr><td colspan="3">No wishes yet.</td></tr>{% endfor %}
 </tbody></table></div>
-<p>Rohdaten: <a href="/admin/research/radio.csv">radio.csv</a>, <a href="/admin/research/songs.csv">songs.csv</a></p></section>
+<p>Raw data: <a href="/admin/research/radio.csv">radio.csv</a>, <a href="/admin/research/songs.csv">songs.csv</a></p></section>
 {% endblock %}

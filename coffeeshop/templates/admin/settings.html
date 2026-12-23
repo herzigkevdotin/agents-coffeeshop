@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Einstellungen | Agents Coffeeshop{% endblock %}
+{% block title %}Settings | Agents Coffeeshop{% endblock %}
 {% macro note(key, o) %}
 {% if o.help %}<small id="help-{{ key }}">{{ o.help }}</small>{% endif %}
 {% if key in errors %}<small class="error" id="error-{{ key }}">{{ errors[key] }}</small>{% endif %}
@@ -28,22 +28,22 @@
 </div>
 {% endmacro %}
 {% block main %}
-<h1>Einstellungen</h1>
+<h1>Settings</h1>
 {% include "admin/_nav.html" %}
-{% if saved %}<p class="notice box plain" role="status">Gespeichert: {{ groups[saved][0] }}. Die Änderung gilt sofort.</p>{% endif %}
-{% if errors %}<p class="notice box plain" role="alert">Nichts gespeichert. Bitte prüfe „{{ groups[failed_group][0] }}“.</p>{% endif %}
+{% if saved %}<p class="notice box plain" role="status">Saved: {{ groups[saved][0] }}. The change applies immediately.</p>{% endif %}
+{% if errors %}<p class="notice box plain" role="alert">Nothing saved. Please check “{{ groups[failed_group][0] }}”.</p>{% endif %}
 {% for group, (title, text) in groups.items() %}
 <section class="box settings" id="{{ group }}"><h2>{{ title }}</h2>
 <p>{{ text }}</p>
 {% if group == "x402" %}
-<p>{% if cashier is none %}<strong>Kasse:</strong> läuft nicht. Einschalten geht erst, wenn sie mit dem Compose-Profil <code>x402</code> gestartet ist.
-{% else %}<strong>Kasse:</strong> bereit, Zahlungsprüfer <code>{{ cashier.facilitator }}</code>, erlaubte Netze: {% for n in cashier.networks %}<code>{{ n }}</code> {% endfor %}{% endif %}</p>
+<p>{% if cashier is none %}<strong>Cashier:</strong> not running. You can switch x402 on once it is started with the Compose profile <code>x402</code>.
+{% else %}<strong>Cashier:</strong> ready, facilitator <code>{{ cashier.facilitator }}</code>, allowed networks: {% for n in cashier.networks %}<code>{{ n }}</code> {% endfor %}{% endif %}</p>
 {% endif %}
 <form action="/admin/settings/{{ group }}" method="post">
 <input type="hidden" name="csrf" value="{{ csrf }}">
 {% if group == "x402" %}
 {{ field("x402") }}{{ field("x402_network") }}{{ field("x402_pay_to") }}
-<fieldset><legend>Was kostet etwas?</legend>
+<fieldset><legend>What costs something?</legend>
 {% for p in products %}
 <div class="product">{{ field("pay_" ~ p) }}{{ field("free_" ~ p) }}{{ field("price_" ~ p) }}</div>
 {% endfor %}
@@ -52,11 +52,11 @@
 {% for key, o in options.items() if o.group == group %}{{ field(key) }}{% endfor %}
 {% endif %}
 {% if group in password_groups %}
-<div class="field"><label for="password-{{ group }}">Dein Passwort zur Bestätigung</label>
+<div class="field"><label for="password-{{ group }}">Your password to confirm</label>
 <input id="password-{{ group }}" name="password" type="password" autocomplete="current-password" required maxlength="200"{% if "password" in errors %} aria-invalid="true" aria-describedby="error-password"{% endif %}>
 {% if "password" in errors %}<small class="error" id="error-password">{{ errors.password }}</small>{% endif %}</div>
 {% endif %}
-<p><button type="submit">{{ title }} speichern</button></p>
+<p><button type="submit">Save {{ title|lower }}</button></p>
 </form></section>
 {% endfor %}
 {% endblock %}

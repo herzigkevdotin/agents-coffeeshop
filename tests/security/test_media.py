@@ -1,4 +1,4 @@
-"""Medien-Pipeline: Ablehnung oder Neukodierung bösartiger Dateien."""
+"""Media pipeline: malicious files are rejected or re-encoded."""
 
 from __future__ import annotations
 
@@ -75,7 +75,7 @@ def test_oversized_uploads(shop):
     data = m.png() + b"\0" * mc.UPLOAD_MAX_BYTES["image"]
     assert shop.upload(a, "image", data)["http"] == 413
 
-    def chunks():  # ohne Content-Length
+    def chunks():  # without Content-Length
         yield m.png()
         for _ in range(mc.UPLOAD_MAX_BYTES["image"] // 65536 + 1):
             yield b"\0" * 65536
@@ -138,7 +138,7 @@ def test_template_parameters_are_strict(shop, change):
     a = shop.agent()
     body = {"motif": "robot", "colors": ["#000000", "#111111", "#222222"], **change}
     assert shop.client.post("/api/v1/media/images", json=body, headers=a.auth).status_code == 422
-    # Der Worker prüft unabhängig vom Web-Dienst noch einmal.
+    # The worker checks again, independently of the web service.
     params = {"width": 512, "height": 512, "seed": 0, **body}
     with pytest.raises(mc.ContractError):
         mc.parse_job({"v": 1, "op": "render_image", "params": params})
@@ -162,7 +162,7 @@ def test_music_parameters_are_strict(shop):
 
 
 def test_ffmpeg_argument_lists_are_static():
-    """Kein shell=True, und in ffmpeg.py kommt kein Auftragswert in eine Argumentliste."""
+    """No shell=True, and in ffmpeg.py no job value reaches an argument list."""
     root = Path(__file__).resolve().parents[2]
     for file in [*root.glob("coffeeshop/**/*.py"), *root.glob("media_*/**/*.py")]:
         source = file.read_text()
@@ -174,7 +174,7 @@ def test_ffmpeg_argument_lists_are_static():
     assert "params" not in (root / "media_worker/ffmpeg.py").read_text()
 
 
-# --- Der Worker gilt als kompromittierbar -----------------------------------
+# --- The worker is assumed to be compromisable -----------------------------------
 
 
 def _fake_result(shop, item_id: str, result, output: bytes | None) -> Path:

@@ -1,4 +1,4 @@
-"""REST-API unter /api/v1. Beschreibungen sind englisch, weil Agenten sie lesen."""
+"""REST API under /api/v1. Agents read these descriptions."""
 
 from __future__ import annotations
 
@@ -242,7 +242,7 @@ _BINARY = {
 }
 
 
-# Diese Aktionen können etwas kosten, wenn der Betreiber x402 einschaltet.
+# These actions can cost something if the operator turns on x402.
 PAID = {402: {"model": s.Problem, "description": "Free quota used up, see the PAYMENT-REQUIRED header (x402)"}}
 
 
@@ -258,8 +258,8 @@ def accepted(state: State, response: Response, job: tuple[str, dict | None]) -> 
         return sv.Presenter(db, state.settings.base_url).media(db.get_one(Media, media_id))
 
 
-# Die Medien-Endpunkte nehmen keine Db-Abhängigkeit: Auftrag und Zähler laufen in
-# eigenen kurzen Transaktionen, die vor der Antwort abgeschlossen sind.
+# The media endpoints take no Db dependency: job and counters run in short
+# transactions of their own that are finished before the response.
 @router.post(
     "/media/uploads/{kind}",
     status_code=202,

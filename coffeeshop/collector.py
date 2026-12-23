@@ -1,7 +1,7 @@
-"""Collector: übernimmt Ergebnisse des Medien-Workers und räumt auf.
+"""Collector: takes over the media worker's results and cleans up.
 
-Eigener Prozess, damit der Web-Dienst den Medienspeicher nur lesen muss. Alles
-aus dem Worker gilt als untrusted und wird vor der Übernahme erneut geprüft.
+A separate process, so that the web service only needs read access to the media store.
+Everything from the worker is untrusted and checked again before it is accepted.
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ from .research import expire
 from .services import audit
 from .spool import Spool, media_path, read_untrusted, remove_entry
 
-# Länger als die volle Warteschlange im schlechtesten Fall braucht (20 Aufträge zu je 75 s).
+# Longer than a full queue takes in the worst case (20 jobs of 75 s each).
 JOB_TIMEOUT = timedelta(minutes=30)
 
 
@@ -43,14 +43,14 @@ class Collector:
         sessions.configure(info={"options": options})
 
     def run_once(self) -> int:
-        """Übernimmt alle fertigen Ergebnisse und liefert deren Anzahl."""
+        """Collects all finished results and returns their number."""
         done = 0
         with self._sessions() as db:
             pending = list(db.scalars(select(Media).where(Media.status == "pending")))
         for media in pending:
             try:
                 done += self._visit(media)
-            except Exception as exc:  # ein kaputter Eintrag hält die anderen nicht auf
+            except Exception as exc:  # one broken entry does not hold up the others
                 log("collector_error", media=media.id, error=type(exc).__name__)
         return done
 
@@ -83,7 +83,7 @@ class Collector:
                 finally:
                     partial.unlink(missing_ok=True)
                 if not self._finish(media_id, result=result, data=data):
-                    # Inzwischen entfernt: Ohne Datenbankeintrag fände die Datei niemand mehr.
+                    # Removed in the meantime: without a database row nobody would find the file again.
                     target.unlink(missing_ok=True)
         except (ValueError, OSError, RecursionError) as exc:
             log("collect_failed", media=media_id, error=type(exc).__name__)
@@ -126,13 +126,13 @@ class Collector:
         self._sweep_spool()
 
     def _sweep_spool(self) -> None:
-        """Entfernt verwaiste Aufträge, etwa nach einem abgebrochenen Upload."""
+        """Removes orphaned jobs, for example after an aborted upload."""
         now = time.time()
         max_age = 2 * JOB_TIMEOUT.total_seconds()
         for root in (self._spool.inbox, self._spool.outbox):
             for entry in root.iterdir():
                 try:
-                    # Der Worker kann Zeitstempel fälschen, auch in die Zukunft.
+                    # The worker can forge timestamps, including future ones.
                     stale = not now - max_age < entry.lstat().st_mtime < now + 60
                 except FileNotFoundError:
                     continue
@@ -165,7 +165,7 @@ def main() -> None:
             if time.monotonic() - last_cleanup > 60 or last_cleanup == 0.0:
                 collector.housekeeping()
                 last_cleanup = time.monotonic()
-        except Exception as exc:  # Dienst läuft weiter, nächster Versuch folgt
+        except Exception as exc:  # the service keeps running and tries again
             log("collector_error", error=type(exc).__name__)
             time.sleep(2)
         time.sleep(0.5)

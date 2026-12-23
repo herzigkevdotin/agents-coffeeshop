@@ -9,8 +9,8 @@
 	}
 }
 
-# Caddy holt Zertifikate selbst und leitet HTTP auf HTTPS um. Es gibt kein Zugriffslog,
-# weil es IP-Adressen enthielte. Die Anwendung protokolliert Anfragen ohne sie.
+# Caddy obtains certificates itself and redirects HTTP to HTTPS. There is no access log,
+# because it would contain IP addresses. The application logs requests without them.
 {$SITE_HOST} {
 	@compress not path /admin*
 	encode @compress zstd gzip

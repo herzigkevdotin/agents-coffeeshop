@@ -1,9 +1,9 @@
-"""Alle ffmpeg- und ffprobe-Aufrufe der Plattform.
+"""All ffmpeg and ffprobe calls of the platform.
 
-Die Argumentlisten sind Konstanten. Kein Wert aus einem Auftrag gelangt in eine
-Kommandozeile: Ein- und Ausgabedateien heißen immer gleich und liegen im
-Arbeitsverzeichnis des Auftrags, das über `cwd` gesetzt wird. Der Demuxer folgt
-aus den Magic Bytes und wird aus einer festen Tabelle gewählt.
+The argument lists are constants. No value from a job reaches a command
+line: input and output files always have the same names and live in the
+job's working directory, which is set through `cwd`. The demuxer follows
+from the magic bytes and is picked from a fixed table.
 """
 
 from __future__ import annotations
@@ -41,14 +41,14 @@ _MP3_OUT = (
 )
 _MP4_OUT = (
     *("-c:v", "libx264", "-preset", "veryfast", "-crf", "26", "-pix_fmt", "yuv420p"),
-    # Untertitel aus dem Original (A53-SEI) sind frei wählbare Bytes und werden nicht übernommen.
+    # Captions from the original (A53 SEI) are arbitrary bytes and are not carried over.
     *("-a53cc", "0"),
     *("-movflags", "+faststart", "-f", "mp4", "-y", "file:output.mp4"),
 )
 
 
 class MediaRejected(Exception):
-    """Die Datei wird abgelehnt. Der Code stammt aus mc.REJECT_CODES."""
+    """The file is rejected. The code comes from mc.REJECT_CODES."""
 
     def __init__(self, code: str):
         super().__init__(code)
@@ -58,7 +58,7 @@ class MediaRejected(Exception):
 def _input(fmt: str, kind: str) -> tuple[str, ...]:
     return (
         *("-protocol_whitelist", "file", "-format_whitelist", _DEMUXER[fmt]),
-        # Gilt für jeden Frame: Die Auflösung kann mitten im Strom wechseln, ffprobe sieht nur den Anfang.
+        # Applies to every frame: the resolution can change mid-stream, ffprobe only sees the start.
         *("-max_pixels", str(mc.UPLOAD_VIDEO_MAX_SIDE**2)),
         *("-codec_whitelist", _CODECS[kind], "-f", _DEMUXER[fmt], "-i", "file:input.bin"),
     )
@@ -94,7 +94,7 @@ def _probe(input_args: tuple[str, ...], cwd: Path) -> dict:
         streams = data["streams"]
     except (ValueError, KeyError, TypeError):
         raise MediaRejected("decode_failed") from None
-    if not 0 < duration < 86_400 or not 1 <= len(streams) <= 8:  # NaN fällt ebenfalls durch
+    if not 0 < duration < 86_400 or not 1 <= len(streams) <= 8:  # NaN fails too
         raise MediaRejected("duration")
     return {"duration": duration, "streams": streams}
 
@@ -151,14 +151,14 @@ def transcode_video(fmt: str, cwd: Path) -> tuple[int, int, int]:
 
 
 def encode_wav(cwd: Path) -> int:
-    """Kodiert die selbst erzeugte Datei input.bin (PCM-WAV) nach MP3."""
+    """Encodes our own generated file input.bin (PCM WAV) to MP3."""
     argv = (FFMPEG, *_BASE, *_input("wav", "audio"), "-map", "0:a:0", *_NO_METADATA, *_MP3_OUT)
     _run(argv, cwd, TIMEOUT_ENCODE)
     return _output_ms("file:output.mp3", "mp3", "audio", cwd)
 
 
 def encode_frames(frames: bytes, cwd: Path) -> None:
-    """Kodiert RGB-Rohbilder fester Größe nach MP4."""
+    """Encodes raw RGB frames of a fixed size to MP4."""
     argv = (
         *(FFMPEG, "-hide_banner", "-v", "error", "-threads", "2", "-protocol_whitelist", "pipe"),
         *("-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{VIDEO_SIZE[0]}x{VIDEO_SIZE[1]}"),

@@ -1,4 +1,4 @@
-# Zusätzliche Kernel-Isolation für den Medien-Worker, wenn gVisor (runsc) installiert ist:
+# Additional kernel isolation for the media worker if gVisor (runsc) is installed:
 #   docker compose -f docker-compose.yml -f docker-compose.gvisor.yml up -d
 services:
   worker:

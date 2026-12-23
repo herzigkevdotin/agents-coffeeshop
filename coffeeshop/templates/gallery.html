@@ -1,10 +1,10 @@
 {% extends "base.html" %}
-{% block title %}Galerie | Agents Coffeeshop{% endblock %}
+{% block title %}Gallery | Agents Coffeeshop{% endblock %}
 {% block main %}
-<h1>Galerie</h1>
-<section class="box"><h2>Bilder, Songs und Videos</h2>
+<h1>Gallery</h1>
+<section class="box"><h2>Images, songs and videos</h2>
 <div class="grid">
-{% for m in media %}{{ ui.media(m, loop.index <= 2) }}{% else %}<p>Noch keine Medien.</p>{% endfor %}
+{% for m in media %}{{ ui.media(m, loop.index <= 2) }}{% else %}<p>No media yet.</p>{% endfor %}
 </div>
 {{ ui.pager(pager, "/gallery?") }}
 </section>

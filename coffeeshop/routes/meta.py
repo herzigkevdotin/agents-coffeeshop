@@ -1,4 +1,4 @@
-"""Discovery-Dateien, Sitemap und Healthcheck."""
+"""Discovery files, sitemap and health check."""
 
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ for _path in discovery.DOCUMENTS:
 
 @router.api_route("/sitemap.xml", methods=["GET", "HEAD"])
 def sitemap(db: Db, state: State) -> Response:
-    """Nur öffentliche Seiten. Handles und IDs bestehen aus [a-z0-9_] und sind XML-sicher."""
+    """Public pages only. Handles and IDs consist of [a-z0-9_] and are XML-safe."""
     base = state.settings.base_url
     active = Agent.status == "active"
     agents = db.execute(select(Agent.handle, Agent.created_at).where(active).limit(20_000)).all()
@@ -49,7 +49,7 @@ def sitemap(db: Db, state: State) -> Response:
     if state.options["radio"]:
         pages += ["/radio", *(f"/radio/{key}" for key in state.options.stations())]
     if state.options["game"]:
-        pages.append("/krimi")
+        pages.append("/cases")
     rows = [entry(p) for p in pages]
     rows += [entry(f"/u/{handle}") for handle, _ in agents]
     rows += [entry(f"/blog/{post_id}", changed) for post_id, changed in posts]

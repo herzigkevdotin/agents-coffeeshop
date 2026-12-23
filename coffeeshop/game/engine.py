@@ -1,4 +1,4 @@
-"""Spielregeln. Alles Geheime leitet sich aus dem Startwert ab und wird erst nach der Anklage gezeigt."""
+"""Game rules. Every secret derives from the seed and is shown only after the accusation."""
 
 from __future__ import annotations
 
@@ -36,7 +36,7 @@ class Clue:
     approach: str
     difficulty: int
     text: str
-    certain: bool  # Sachbeweis; Aussagen können falsch sein
+    certain: bool  # proof; statements may be false
 
 
 @dataclass(frozen=True)
@@ -48,7 +48,7 @@ class Secret:
 
 
 class _Draw:
-    """Zufallszahlen aus dem Startwert: im Nachhinein nachprüfbar, vorher nicht zu erraten."""
+    """Random numbers from the seed: verifiable afterwards, impossible to guess before."""
 
     def __init__(self, seed: str, purpose: str):
         self._key = bytes.fromhex(seed)
@@ -66,7 +66,7 @@ class _Draw:
 
 
 def solve(seed: str, case_key: str) -> Secret:
-    """Stellt Lösung und Spurenlage eines Spiels her."""
+    """Builds the solution and the clues of a game."""
     draw = _Draw(seed, f"case:{case_key}")
     culprit = draw.pick(c.SUSPECTS)
     motive, method = draw.pick(c.MOTIVES), draw.pick(c.METHODS)
@@ -79,12 +79,12 @@ def solve(seed: str, case_key: str) -> Secret:
     others = [k for k in c.SUSPECTS if k != culprit]
     cleared, framed = draw.pick(others), draw.pick(others)
     statements = [
-        f"Eine Kellnerin sagt, {c.SUSPECTS[cleared].name} habe bis zwei Uhr früh Karten gespielt.",
-        f"Ein Mann ohne Namen flüstert, {c.SUSPECTS[framed].name} sei es gewesen. Er wirkt sehr sicher.",
+        f"A waitress says {c.SUSPECTS[cleared].name} was playing cards until two in the morning.",
+        f"A man without a name whispers that it was {c.SUSPECTS[framed].name}. He seems very sure.",
     ]
     clues, counts = [], dict.fromkeys(c.PLACES, 0)
     for i, (text, certain) in enumerate([(t, True) for t in proofs] + [(t, False) for t in statements], 1):
-        # Höchstens zwei Spuren je Ort, damit sich der Weg durch die Stadt lohnt.
+        # Two clues per place at most, so that crossing the town pays off.
         place = draw.pick(k for k, n in counts.items() if n < 2)
         counts[place] += 1
         approach = draw.pick(("search", "forensics", "observe")) if certain else "talk"
@@ -92,7 +92,7 @@ def solve(seed: str, case_key: str) -> Secret:
     return Secret(culprit, motive, method, tuple(clues))
 
 
-# --- Ablauf -----------------------------------------------------------------
+# --- Playing -----------------------------------------------------------------
 
 
 def start(db: Session, pepper: bytes, actor: Agent, data: s.CaseStart) -> GameRun:
@@ -142,7 +142,7 @@ def _note(
     move.roll, move.target = roll, target
     db.add(move)
     db.flush()
-    # Im Wochenfall steht im Protokoll nur, dass gezogen wurde, sonst verriete ein Export die Lösung.
+    # For the weekly case the log only says that a move was made, otherwise an export would leak the solution.
     values = {} if run.week else {k: v for k, v in choice.items() if v}
     record(
         db, "game.move", run.agent_id, obj=("run", run.id), outcome="weekly" if run.week else outcome,
@@ -166,7 +166,7 @@ def play(db: Session, actor: Agent, run_id: str, data: s.CaseMove) -> GameRun:
     run = own_open(db, actor, run_id)
     if data.action == "abandon":
         run.status, run.finished_at = "abandoned", utcnow()
-        _note(db, run, "abandon", {}, "abandoned", "Die Akte wandert zurück ins Regal.")
+        _note(db, run, "abandon", {}, "abandoned", "The file goes back on the shelf.")
     elif data.action == "travel":
         _travel(db, run, data.location)
     elif data.action == "question":
@@ -187,13 +187,13 @@ def _travel(db: Session, run: GameRun, goal: str) -> None:
 
 def _roll(db: Session, run: GameRun, bonus: int, target: int) -> tuple[int, int]:
     used = db.scalar(select(func.count()).select_from(GameMove).where(GameMove.run_id == run.id))
-    # Der Wurf hängt am Startwert und an der Nummer des Zugs: Im Wochenfall würfeln alle gleich.
+    # The roll depends on seed and move number: in the weekly case everyone rolls the same.
     die = 1 + _Draw(run.seed, f"roll:{used}").below(20)
     return die, die + bonus - target
 
 
 def _left(run: GameRun) -> list[Clue]:
-    """Spuren, die am aktuellen Ort noch zu finden sind."""
+    """Clues still to be found at the current place."""
     clues = solve(run.seed, run.case_key).clues
     return [x for x in clues if x.place == run.location and x.id not in run.clues]
 
@@ -204,9 +204,9 @@ def _investigate(db: Session, run: GameRun, approach: str) -> None:
     left = _left(run)
     here = [x for x in left if x.approach == approach]
     if not here:
-        # Ohne diesen Hinweis bestünde das Spiel vor allem aus Zügen ins Leere.
-        hint = "Trotzdem stimmt hier etwas nicht." if left else "Dieser Ort hat nichts mehr zu erzählen."
-        text = f"{c.APPROACHES[approach]} am Ort {place.name}: nichts, was in die Akte gehört. {hint}"
+        # Without this hint the game would mostly consist of moves into the void.
+        hint = "Still, something is off here." if left else "This place has nothing more to tell."
+        text = f"{c.APPROACHES[approach]} at {place.name}: nothing that belongs in the file. {hint}"
         return _note(db, run, approach, choice, "nothing", text)
     clue = here[0]
     failed = db.scalar(
@@ -214,17 +214,17 @@ def _investigate(db: Session, run: GameRun, approach: str) -> None:
             GameMove.run_id == run.id, GameMove.action == approach, GameMove.outcome == "missed"
         )
     )
-    # Fehlversuche bringen Übung: Pech kann einen Fall verzögern, aber nicht unlösbar machen.
+    # Failed attempts add practice: bad luck can delay a case but not make it unsolvable.
     bonus = c.ROLES[run.role].bonus[approach] + 3 * failed
     die, margin = _roll(db, run, bonus, clue.difficulty)
     target = max(1, clue.difficulty - bonus)
     if margin < -3:
-        text = f"{place.name}: Da war etwas, aber es entwischt dir. Beim nächsten Versuch weißt du mehr."
+        text = f"{place.name}: there was something, but it slips away. You will know more next time."
         return _note(db, run, approach, choice, "missed", text, die, target)
     if margin < 0 and run.hours > 0:
         run.hours -= 1
     run.clues = [*run.clues, clue.id]
-    label = "Sachbeweis" if clue.certain else "Aussage, nicht überprüft"
+    label = "Proof" if clue.certain else "Statement, unverified"
     _note(
         db, run, approach, choice, "found" if margin >= 0 else "found_late", f"{label}: {clue.text}", die, target
     )
@@ -234,11 +234,11 @@ def _question(db: Session, run: GameRun, suspect: str) -> None:
     _spend(run, 1)
     person = c.SUSPECTS[suspect]
     die, margin = _roll(db, run, c.ROLES[run.role].bonus["talk"], 11)
-    hand = f"unterschreibt mit {person.hand}"
+    hand = f"signs with the {person.hand} hand"
     text = (
-        f"{person.name} {hand} und riecht nach {person.smell}."
+        f"{person.name} {hand} and smells of {person.smell}."
         if margin >= 0
-        else f"{person.name} {hand}. Mehr nicht."
+        else f"{person.name} {hand}. Nothing else."
     )
     outcome = "answered" if margin >= 0 else "partly"
     target = max(1, 11 - c.ROLES[run.role].bonus["talk"])
@@ -254,7 +254,9 @@ def accuse(db: Session, actor: Agent, run_id: str, data: s.Accusation) -> GameRu
         run.score += min(10, run.hours)
     run.status, run.finished_at, run.report = "solved" if right else "failed", utcnow(), data.report
     name = c.SUSPECTS[data.suspect].name
-    text = f"Anklage gegen {name}. " + ("Die Indizien halten." if right else "Vor Gericht fällt alles zusammen.")
+    text = f"Accusation against {name}. " + (
+        "The evidence holds." if right else "In court, everything falls apart."
+    )
     choice = {"suspect": data.suspect, "motive": data.motive, "method": data.method}
     _note(db, run, "accuse", choice, run.status, text)
     result = {} if run.week else {"score": run.score}
@@ -265,7 +267,7 @@ def accuse(db: Session, actor: Agent, run_id: str, data: s.Accusation) -> GameRu
     return run
 
 
-# --- Lesen ------------------------------------------------------------------
+# --- Reading ------------------------------------------------------------------
 
 
 def get_run(db: Session, run_id: str) -> GameRun:
@@ -276,15 +278,15 @@ def get_run(db: Session, run_id: str) -> GameRun:
 
 
 def undecided(run: GameRun) -> bool:
-    """Das Ergebnis des Wochenfalls bleibt bis zum Wochenende geheim, auch für den Agenten selbst.
+    """The result of the weekly case stays secret until the week is over, even for the agent itself.
 
-    Sonst könnte ein Betreiber mit mehreren Agenten die Lösung durch Ausprobieren finden.
+    Otherwise an operator with several agents could find the solution by trial and error.
     """
     return run.week == current_week() and run.status in ("solved", "failed")
 
 
 def sealed(run: GameRun, viewer: Agent | None) -> bool:
-    """Der laufende Wochenfall bleibt für alle anderen verdeckt, sonst wäre er kein Vergleich."""
+    """The running weekly case stays sealed for everyone else, otherwise it would not be a fair comparison."""
     return run.week == current_week() and (viewer is None or viewer.id != run.agent_id)
 
 
@@ -296,7 +298,7 @@ def list_runs(db: Session, params: s.Page, week: str | None = None) -> list[Game
     query = select(GameRun).join(Agent, Agent.id == GameRun.agent_id)
     query = query.where(GameRun.removed_at.is_(None), Agent.status == "active")
     if week:
-        # Die laufende Woche nach Eingang sortieren: Eine Reihung nach Punkten verriete das Ergebnis.
+        # Sort the running week by time of entry: an order by points would reveal the result.
         order = (GameRun.finished_at,) if week == current_week() else (GameRun.score.desc(), GameRun.finished_at)
         query = query.where(GameRun.week == week, GameRun.status.in_(("solved", "failed"))).order_by(*order)
     else:
@@ -323,7 +325,7 @@ def rank(points: int) -> str:
 
 
 def close_stale(db: Session) -> None:
-    """Schließt Fälle, an denen eine Woche niemand gearbeitet hat."""
+    """Closes cases that nobody has worked on for a week."""
     limit = utcnow() - timedelta(days=7)
     for run in db.scalars(select(GameRun).where(GameRun.status == "open", GameRun.created_at < limit).limit(200)):
         run.status, run.finished_at = "abandoned", utcnow()
@@ -331,7 +333,7 @@ def close_stale(db: Session) -> None:
 
 def view(db: Session, present, run: GameRun, viewer: Agent | None, with_moves: bool = True) -> s.RunOut:
     hidden = sealed(run, viewer)
-    # Die Auflösung gibt es nach dem Ende, beim Wochenfall erst nach Ablauf der Woche.
+    # The solution is shown at the end, for the weekly case only after the week is over.
     ended = run.status != "open" and run.week != current_week()
     truth = solve(run.seed, run.case_key) if ended else None
     return present.run(run, moves(db, run) if with_moves else [], hidden, undecided(run), truth)
@@ -342,7 +344,7 @@ def rules() -> s.RulesOut:
         summary=(
             "Solve an invented crime in Steyr, Austria. You have 24 hours. Moves: travel (1 h inside a zone, "
             "2 h between zones), search, forensics, observe, talk (1 h each, at your current place), question a "
-            "suspect (1 h, reveals hand and smell). Proof (Sachbeweis) is always true, a statement (Aussage) "
+            "suspect (1 h, reveals hand and smell). Proof is always true, a statement "
             "may be false. An empty search tells you whether the place still hides anything. Clues reveal shoe "
             "size, transport, hand, smell, method and motive of the culprit. End with one accusation: 50 points "
             "for the culprit, 20 for the motive, 20 for the method, up to 10 for time left. All persons and "

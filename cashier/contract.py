@@ -1,7 +1,7 @@
-"""Feste Werte und Prüfungen für x402-Zahlungen, gemeinsam für Web-Dienst und Kasse.
+"""Fixed values and checks for x402 payments, shared by the web service and the cashier.
 
-Nur Standardbibliothek. Beide Seiten prüfen unabhängig voneinander. Unterstützt wird genau ein Weg:
-Schema `exact` mit EIP-3009 und USDC auf Base oder Base Sepolia.
+Standard library only. Both sides validate independently. Exactly one way is supported:
+Scheme `exact` with EIP-3009 and USDC on Base or Base Sepolia.
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import Any
 
 TESTNET, MAINNET = "eip155:84532", "eip155:8453"
-MAX_AMOUNT = 1_000_000  # 1 USD, feste Obergrenze je Zahlung
+MAX_AMOUNT = 1_000_000  # 1 USD, hard limit per payment
 MAX_TIMEOUT_SECONDS = 120
 
 
@@ -28,7 +28,7 @@ ASSETS = {
 }
 ADDRESS = re.compile(r"0x[0-9a-fA-F]{40}\Z")
 _HEX32 = re.compile(r"0x[0-9a-fA-F]{64}\Z")
-_SIGNATURE = re.compile(r"0x(?:[0-9a-fA-F]{2}){65,2048}\Z")  # auch Smart-Wallets
+_SIGNATURE = re.compile(r"0x(?:[0-9a-fA-F]{2}){65,2048}\Z")  # smart wallets too
 _NUMBER = re.compile(r"(?:0|[1-9][0-9]{0,15})\Z")
 REASON = re.compile(r"[a-z0-9_]{1,80}\Z")
 
@@ -63,7 +63,7 @@ def _match(value: Any, pattern: re.Pattern[str]) -> str:
 
 
 def check_authorization(raw: Any, amount: int, pay_to: str, now: float) -> dict[str, Any]:
-    """Prüft die unterschriebene Vollmacht: genau dieser Betrag, dieser Empfänger, kurze Laufzeit."""
+    """Checks the signed authorization: exactly this amount, this recipient, a short lifetime."""
     payload = _exact(raw, {"signature", "authorization"})
     _match(payload["signature"], _SIGNATURE)
     auth = _exact(payload["authorization"], {"from", "to", "value", "validAfter", "validBefore", "nonce"})

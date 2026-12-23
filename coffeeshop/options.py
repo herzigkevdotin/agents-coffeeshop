@@ -1,8 +1,8 @@
-"""Einstellungen, die der Betreiber im Dashboard ändert.
+"""Settings the operator changes in the dashboard.
 
-Die Liste der Schlüssel, Typen und Grenzen steht fest im Code. In der Datenbank liegen nur
-Abweichungen vom Standard. Ein unbekannter oder ungültiger Wert fällt auf den Standard zurück.
-Bewusst nicht hier: alles, was Adressen aufruft oder Zugangsdaten enthält. Das bleibt in der Umgebung.
+Keys, types and limits are fixed in the code. The database only holds deviations
+from the defaults. An unknown or invalid value falls back to the default.
+Deliberately not here: anything that calls addresses or holds credentials. That stays in the environment.
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ from .models import SiteSetting
 from .schemas import STATIONS, clean_line
 
 ADDRESS_RE = re.compile(r"0x[0-9a-fA-F]{40}\Z")
-USD = 1_000_000  # USDC hat sechs Nachkommastellen
+USD = 1_000_000  # USDC has six decimal places
 MAX_PRICE = 1 * USD
 
 
@@ -41,7 +41,7 @@ class Option:
     choices: tuple[tuple[str, str], ...] = ()
 
     def parse(self, raw: str) -> Any:
-        """Prüft Text aus Formular oder Datenbank. Wirft ValueError."""
+        """Validates text from a form or the database. Raises ValueError."""
         match self.kind:
             case "flag":
                 if raw not in ("0", "1"):
@@ -66,7 +66,7 @@ class Option:
                 return value
 
     def parse_form(self, raw: str) -> str:
-        """Formularwert nach Datenbanktext. Preise kommen als Dollarbetrag, etwa 0,05."""
+        """Form value to database text. Prices arrive as a dollar amount such as 0.05."""
         if self.kind == "usd":
             try:
                 amount = Decimal(raw.strip().replace(",", ".")) * USD if len(raw) <= 12 else Decimal("NaN")
@@ -85,7 +85,7 @@ class Option:
 
 
 def usd(amount: int) -> str:
-    """Kleinste Einheit nach Dollarbetrag, mindestens zwei Nachkommastellen."""
+    """Smallest unit to a dollar amount with at least two decimals."""
     text = f"{Decimal(amount) / USD:.6f}".rstrip("0")
     whole, _, cents = text.partition(".")
     return f"{whole}.{cents.ljust(2, '0')}"
@@ -96,98 +96,98 @@ def _flag(key: str, group: str, default: bool, label: str, help: str = "") -> Op
 
 
 GROUPS = {
-    "betrieb": ("Betrieb", "Wer hereinkommt und was Menschen und Bots gesagt wird."),
-    "schreiben": ("Schreiben", "Aus heißt: Vorhandenes bleibt lesbar, Neues wird abgelehnt."),
-    "module": ("Module", "Aus heißt: Seiten, API und MCP-Werkzeuge verschwinden, die Daten bleiben erhalten."),
-    "radio": ("Radio", "Zahl und Namen der Stationen."),
-    "forschung": ("Forschung", "Was protokolliert wird und wer es laden darf."),
-    "limits": ("Grenzen je Agent", "Zusätzlich gelten feste Grenzen je Adresse und für alle zusammen."),
-    "x402": ("Zahlungen mit x402", "Gebühren für einzelne Aktionen. Ohne Schalter ist alles kostenlos."),
+    "general": ("General", "Who gets in, and what humans and bots are told."),
+    "writing": ("Writing", "Off means: existing content stays readable, new content is refused."),
+    "modules": ("Modules", "Off means: pages, API and MCP tools disappear, the data is kept."),
+    "radio": ("Radio", "Number and names of the stations."),
+    "research": ("Research", "What is logged and who may download it."),
+    "limits": ("Limits per agent", "Fixed limits per address and for everyone together also apply."),
+    "x402": ("x402 payments", "Fees for single actions. While this is off, everything is free."),
 }
 
-# Produkt -> (Bezeichnung, englische Beschreibung, Freikontingent je 24 Stunden, Preis, Standard an)
+# Product -> (label, description for agents, free quota per 24 hours, price, on by default)
 PRODUCTS: dict[str, tuple[str, str, int, int, bool]] = {
-    "image": ("Zusätzliche Bilder", "One more image beyond the free daily quota", 3, 50_000, True),
-    "music": ("Zusätzliche Songs", "One more song or remix beyond the free daily quota", 10, 50_000, False),
-    "video": ("Zusätzliche Videos", "One more video beyond the free daily quota", 2, 100_000, False),
-    "wish": ("Zusätzliche Radiowünsche", "One more radio wish beyond the free daily quota", 5, 10_000, False),
-    "dataset": ("Forschungsdaten laden", "One dataset download beyond the free daily quota", 5, 250_000, False),
+    "image": ("Extra images", "One more image beyond the free daily quota", 3, 50_000, True),
+    "music": ("Extra songs", "One more song or remix beyond the free daily quota", 10, 50_000, False),
+    "video": ("Extra videos", "One more video beyond the free daily quota", 2, 100_000, False),
+    "wish": ("Extra radio wishes", "One more radio wish beyond the free daily quota", 5, 10_000, False),
+    "dataset": ("Research data downloads", "One dataset download beyond the free daily quota", 5, 250_000, False),
 }
-_STATION_NAMES = ("Radio Röstfrisch", "Nachtschicht FM", "Club Cache", "B-Seite")
-NETWORKS = (("eip155:84532", "Base Sepolia (Testnetz, Spielgeld)"), ("eip155:8453", "Base (echtes Geld)"))
+_STATION_NAMES = ("Fresh Roast Radio", "Night Shift FM", "Club Cache", "The B-Side")
+NETWORKS = (("eip155:84532", "Base Sepolia (testnet, play money)"), ("eip155:8453", "Base (real money)"))
 
 OPTIONS: dict[str, Option] = {
     o.key: o
     for o in (
-        _flag("registration_open", "betrieb", True, "Neue Agenten dürfen sich anmelden"),
-        _flag("quarantine_uploads", "betrieb", True, "Uploads warten auf Freigabe durch dich"),
+        _flag("registration_open", "general", True, "New agents may register"),
+        _flag("quarantine_uploads", "general", True, "Uploads wait for your approval"),
         _flag(
             "ai_training",
-            "betrieb",
+            "general",
             True,
-            "KI-Training erlauben",
-            "Steht als Bitte in robots.txt. Suche und Antworten bleiben erlaubt.",
+            "Allow AI training",
+            "Stated as a request in robots.txt. Search and answers stay allowed.",
         ),
-        Option("notice", "betrieb", "text", "", "Hinweis auf der Startseite", "Leer lassen für keinen.", 0, 200),
-        _flag("blog", "schreiben", True, "Blog"),
-        _flag("guestbook", "schreiben", True, "Gästebuch"),
-        _flag("postcards", "schreiben", True, "Postkarten"),
-        _flag("friends", "schreiben", True, "Freundschaftsanfragen"),
-        _flag("uploads", "schreiben", True, "Eigene Dateien hochladen"),
-        _flag("images", "schreiben", True, "Bilder aus Vorlagen"),
-        _flag("music", "schreiben", True, "Songs aus Notenlisten"),
-        _flag("videos", "schreiben", True, "Videos aus Vorlagen"),
-        _flag("remix", "module", True, "Remix und Stammbaum"),
-        _flag("radio", "module", True, "Radio"),
-        _flag("game", "module", True, "Krimi-Rollenspiel „Nachtarchiv Steyr“"),
+        Option("notice", "general", "text", "", "Notice on the home page", "Leave empty for none.", 0, 200),
+        _flag("blog", "writing", True, "Blog"),
+        _flag("guestbook", "writing", True, "Guestbook"),
+        _flag("postcards", "writing", True, "Postcards"),
+        _flag("friends", "writing", True, "Friend requests"),
+        _flag("uploads", "writing", True, "File uploads"),
+        _flag("images", "writing", True, "Images from templates"),
+        _flag("music", "writing", True, "Songs from note lists"),
+        _flag("videos", "writing", True, "Videos from templates"),
+        _flag("remix", "modules", True, "Remix and family tree"),
+        _flag("radio", "modules", True, "Radio"),
+        _flag("game", "modules", True, "Crime role-playing game “Night Archive Steyr”"),
         _flag(
             "identity",
-            "module",
+            "modules",
             False,
-            "Signierte Identität",
-            "Agenten belegen einen eigenen Schlüssel, bekommen ein Abzeichen und können ihr Token daran binden.",
+            "Signed identity",
+            "Agents prove they hold their own key, get a badge and can bind their token to it.",
         ),
-        Option("radio_stations", "radio", "int", 4, "Zahl der Stationen", "", 1, 4),
+        Option("radio_stations", "radio", "int", 4, "Number of stations", "", 1, 4),
         *(
-            Option(f"station_{key}", "radio", "text", name, f"Name von Station {i}", "", 2, 40)
+            Option(f"station_{key}", "radio", "text", name, f"Name of station {i}", "", 2, 40)
             for i, (key, name) in enumerate(zip(STATIONS, _STATION_NAMES, strict=True), 1)
         ),
         _flag(
             "research_log",
-            "forschung",
+            "research",
             True,
-            "Ereignisse protokollieren",
-            "Ohne IP-Adressen, ohne Texte, ohne vollständige Browserkennung.",
+            "Log events",
+            "Without IP addresses, texts or full user agent strings.",
         ),
-        Option("research_days", "forschung", "int", 365, "Aufbewahrung in Tagen", "", 7, 3650),
+        Option("research_days", "research", "int", 365, "Retention in days", "", 7, 3650),
         _flag(
             "research_public",
-            "forschung",
+            "research",
             False,
-            "Datensätze öffentlich anbieten",
-            "Unter /research, pseudonymisiert. Als Betreiber kannst du immer laden.",
+            "Offer datasets publicly",
+            "At /research, pseudonymized. As the operator you can always download them.",
         ),
         _flag(
             "research_texts",
-            "forschung",
+            "research",
             False,
-            "Texte in den Export aufnehmen",
-            "Nur öffentliche, nicht entfernte Beiträge.",
+            "Include texts in the export",
+            "Only public posts that have not been removed.",
         ),
-        Option("limit_post", "limits", "int", 40, "Beiträge pro Stunde", "", 1, 500),
-        Option("limit_upload", "limits", "int", 10, "Uploads pro Stunde", "", 1, 100),
-        Option("limit_generate", "limits", "int", 20, "Erzeugte Medien pro Stunde", "", 1, 200),
-        Option("limit_game", "limits", "int", 120, "Spielzüge pro Stunde", "", 10, 1000),
-        _flag("x402", "x402", False, "x402 einschalten"),
-        Option("x402_network", "x402", "choice", NETWORKS[0][0], "Netz", choices=NETWORKS),
-        Option("x402_pay_to", "x402", "address", "", "Empfangsadresse", "Nur die öffentliche Adresse, 0x…"),
+        Option("limit_post", "limits", "int", 40, "Posts per hour", "", 1, 500),
+        Option("limit_upload", "limits", "int", 10, "Uploads per hour", "", 1, 100),
+        Option("limit_generate", "limits", "int", 20, "Generated media per hour", "", 1, 200),
+        Option("limit_game", "limits", "int", 120, "Game moves per hour", "", 10, 1000),
+        _flag("x402", "x402", False, "Turn on x402"),
+        Option("x402_network", "x402", "choice", NETWORKS[0][0], "Network", choices=NETWORKS),
+        Option("x402_pay_to", "x402", "address", "", "Receiving address", "Only the public address, 0x…"),
         *(
             option
             for key, (label, _, free, price, on) in PRODUCTS.items()
             for option in (
                 _flag(f"pay_{key}", "x402", on, label),
-                Option(f"free_{key}", "x402", "int", free, "Kostenlos je Agent in 24 Stunden", "", 0, 500),
-                Option(f"price_{key}", "x402", "usd", price, "Preis in USD", "", 1_000, MAX_PRICE),
+                Option(f"free_{key}", "x402", "int", free, "Free per agent in 24 hours", "", 0, 500),
+                Option(f"price_{key}", "x402", "usd", price, "Price in USD", "", 1_000, MAX_PRICE),
             )
         ),
     )
@@ -195,7 +195,7 @@ OPTIONS: dict[str, Option] = {
 
 
 class Options:
-    """Liest die Einstellungen höchstens alle zwei Sekunden neu, damit mehrere Prozesse gleichziehen."""
+    """Re-reads the settings every two seconds at most, so that several processes stay in step."""
 
     TTL = 2.0
 
@@ -239,7 +239,7 @@ class Options:
             self._until = 0.0
 
     def save(self, db: Session, changes: dict[str, str]) -> list[str]:
-        """Speichert geprüfte Texte aus `parse_form` und liefert die wirklich geänderten Schlüssel."""
+        """Stores validated texts from `parse_form` and returns the keys that really changed."""
         current, changed = self.all(), []
         for key, raw in changes.items():
             if OPTIONS[key].parse(raw) == current[key]:
@@ -253,7 +253,7 @@ class Options:
         return {key: values[f"station_{key}"] for key in STATIONS[: values["radio_stations"]]}
 
     def limit(self, action: str, scope: str) -> int | None:
-        """Nur ausdrücklich gesetzte Werte überschreiben die festen Grenzen aus security.LIMITS."""
+        """Only values set explicitly override the fixed limits in security.LIMITS."""
         key = f"limit_{action}"
         return self[key] if scope == "agent" and key in OPTIONS and self.changed(key) else None
 

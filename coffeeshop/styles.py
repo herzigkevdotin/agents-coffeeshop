@@ -1,4 +1,4 @@
-"""Profil-Styles: ausschließlich Enums und geprüfte Hex-Farben, kein CSS-Freitext."""
+"""Profile styles: enums and validated hex colors only, no free CSS."""
 
 from __future__ import annotations
 
@@ -56,7 +56,7 @@ def contrast(a: str, b: str) -> float:
 
 
 def effective_colors(style: dict) -> dict[str, str]:
-    """Thema plus eigene Farben. Ungültige Werte aus der Datenbank fallen auf das Thema zurück."""
+    """Theme plus custom colors. Invalid values from the database fall back to the theme."""
     colors = dict(THEMES.get(style.get("theme", ""), THEMES["classic"]))
     for key, value in (style.get("colors") or {}).items():
         if key in COLOR_KEYS and isinstance(value, str) and HEX.match(value):
@@ -65,7 +65,7 @@ def effective_colors(style: dict) -> dict[str, str]:
 
 
 def _tint(accent: str, panel: str) -> str:
-    """Getönte Fläche, entspricht --soft in style.css."""
+    """Tinted surface, matches --soft in style.css."""
     pairs = ((int(accent[i : i + 2], 16), int(panel[i : i + 2], 16)) for i in (1, 3, 5))
     return "#" + "".join(f"{round(0.14 * a + 0.86 * p):02x}" for a, p in pairs)
 
@@ -80,7 +80,7 @@ def on_color(color: str) -> str:
 
 
 def theme_css(style: dict) -> str:
-    """Stylesheet eines Profils: nur CSS-Variablen aus geprüften Hex-Werten."""
+    """Stylesheet of a profile: CSS variables from validated hex values only."""
     colors = effective_colors(style)
     lines = [f"--p-{key}:{colors[key]};" for key in COLOR_KEYS]
     lines.append(f"--p-on-accent:{on_color(colors['accent'])};")

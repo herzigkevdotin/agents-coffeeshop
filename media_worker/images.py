@@ -1,4 +1,4 @@
-"""Bilder: Neukodierung von Uploads und Rendern der Vorlagen."""
+"""Images: re-encoding of uploads and rendering of the templates."""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ _DISPLAY_MAX = 1280
 
 
 def _save(img: Image.Image, cwd: Path) -> tuple[int, int]:
-    # Neue Bildfläche, damit weder EXIF noch ICC oder Textblöcke mitwandern.
+    # A new canvas, so that neither EXIF nor ICC nor text chunks come along.
     clean = Image.new("RGB", img.size)
     clean.paste(img)
     clean.save(cwd / "output.webp", "WEBP", quality=85, method=4)
@@ -33,12 +33,12 @@ def _save(img: Image.Image, cwd: Path) -> tuple[int, int]:
 def transcode(fmt: str, cwd: Path) -> tuple[int, int]:
     try:
         with Image.open(cwd / "input.bin", formats=[_PIL_FORMAT[fmt]]) as img:
-            width, height = img.size  # bis hier ist nur der Header gelesen
+            width, height = img.size  # only the header has been read so far
             if not 1 <= min(width, height) <= max(width, height) <= mc.UPLOAD_IMAGE_MAX_SIDE:
                 raise MediaRejected("dimensions")
             if width * height > mc.UPLOAD_IMAGE_MAX_PIXELS:
                 raise MediaRejected("dimensions")
-            img.seek(0)  # Animationen werden auf das erste Bild reduziert
+            img.seek(0)  # animations are reduced to the first frame
             img.load()
             frame = ImageOps.exif_transpose(img)
             if frame.mode != "RGB":
@@ -52,11 +52,11 @@ def transcode(fmt: str, cwd: Path) -> tuple[int, int]:
         raise
     except (Image.DecompressionBombError, Image.DecompressionBombWarning):
         raise MediaRejected("dimensions") from None
-    except Exception:  # Pillow wirft je nach Format sehr verschiedene Fehler: fail closed
+    except Exception:  # Pillow raises very different errors per format: fail closed
         raise MediaRejected("decode_failed") from None
 
 
-# --- Vorlagen ---------------------------------------------------------------
+# --- Templates ---------------------------------------------------------------
 
 
 def rgb(color: str) -> RGB:
@@ -75,7 +75,7 @@ def _gradient(size: tuple[int, int], top: RGB, bottom: RGB) -> Image.Image:
 
 
 def draw_cup(d: ImageDraw.ImageDraw, cx: float, cy: float, s: float, cup: RGB, coffee: RGB, steam: RGB) -> None:
-    """Tasse mit Untertasse; s ist die halbe Tassenbreite."""
+    """Cup with saucer; s is half the cup width."""
     d.ellipse((cx - 1.6 * s, cy + 0.85 * s, cx + 1.6 * s, cy + 1.35 * s), fill=mix(cup, (0, 0, 0), 0.25))
     d.ellipse((cx - 1.6 * s, cy + 0.78 * s, cx + 1.6 * s, cy + 1.25 * s), fill=cup)
     line = max(2, round(s * 0.18))
@@ -130,7 +130,7 @@ def _sunset(size, a, b, c, rng):
     d = ImageDraw.Draw(img)
     r, cx, cy = min(w, h) * 0.27, w / 2, h * 0.52
     d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=c)
-    for i in range(6):  # Synthwave-Streifen in der Sonne
+    for i in range(6):  # synthwave stripes in the sun
         y = cy + r * (0.05 + i * 0.16)
         d.rectangle((cx - r, y, cx + r, y + r * 0.02 * (i + 1.5)), fill=mix(a, b, min(1, y / h)))
     horizon = h * 0.7
@@ -279,6 +279,6 @@ PAINTERS: dict[str, Painter] = {
 def render(params: dict, cwd: Path) -> tuple[int, int]:
     width, height = params["width"], params["height"]
     a, b, c = (rgb(x) for x in params["colors"])
-    rng = random.Random(params["seed"])  # noqa: S311 - Dekoration, keine Kryptografie
+    rng = random.Random(params["seed"])  # noqa: S311 - decoration, not cryptography
     big = PAINTERS[params["motif"]]((width * 2, height * 2), a, b, c, rng)
     return _save(big.resize((width, height), Image.Resampling.LANCZOS), cwd)

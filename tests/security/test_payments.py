@@ -1,4 +1,4 @@
-"""x402: Niemand zahlt doppelt, niemand liefert ohne Zahlung, und Unklares bleibt unklar."""
+"""x402: nobody pays twice, nothing is delivered without payment, and unclear stays unclear."""
 
 from __future__ import annotations
 
@@ -29,12 +29,12 @@ IMAGE = {"motif": "robot", "colors": ["#000000", "#ffffff", "#ff0000"], "width":
 
 
 class FakeFacilitator:
-    """Zahlungsprüfer als echter HTTP-Server. Merkt sich jede Vollmacht wie die Blockchain."""
+    """Facilitator as a real HTTP server. Remembers every authorization like the blockchain does."""
 
     def __init__(self):
         self.calls: list[str] = []
         self.nonces: set[str] = set()
-        self.settle_answer = None  # (status, body) oder "hang up"
+        self.settle_answer = None  # (status, body) or "hang up"
         self.verify_answer = None
         fake = self
 
@@ -77,7 +77,7 @@ class FakeFacilitator:
 
 
 class DirectClient(CashierClient):
-    """Wie im Betrieb, nur ohne Netz zwischen Web und Kasse."""
+    """As in production, only without a network between web and cashier."""
 
     def __init__(self, app):
         super().__init__("http://cashier:8000")
@@ -177,7 +177,7 @@ def test_a_payment_works_once_and_for_one_agent(paid, facilitator):
     for agent in (a, b):
         r = image(paid, agent, pay)
         assert (r.status_code, r.json()["code"]) == (409, "payment_used")
-    # Andere Schreibweise derselben Vollmacht ist dieselbe Vollmacht.
+    # A different spelling of the same authorization is the same authorization.
     pay["payload"]["authorization"]["nonce"] = "0x" + pay["payload"]["authorization"]["nonce"][2:].upper()
     assert image(paid, a, pay).status_code == 409
     assert facilitator.calls.count("settle") == 1
@@ -257,7 +257,7 @@ def test_rejected_payment_can_be_corrected(paid, facilitator):
         (200, {"success": False, "errorReason": "settlement_pending", "transaction": "0x" + "2" * 64}),
         (200, {"success": True, "transaction": "", "network": k.TESTNET}),
         (200, {"success": True, "transaction": "0x" + "2" * 64, "network": k.MAINNET}),
-        (200, ["unerwartet"]),
+        (200, ["unexpected"]),
     ],
 )
 def test_unclear_settlement_never_charges_twice(paid, facilitator, answer):
@@ -275,7 +275,7 @@ def test_unclear_settlement_never_charges_twice(paid, facilitator, answer):
     form = {"csrf": csrf, "payment_id": row.id, "paid": "1"}
     r = client.post("/admin/payments/resolve", data=form, headers={"Origin": BASE})
     assert r.status_code == 303
-    assert image(paid, a).status_code == 202  # Das Guthaben gilt ohne neue Zahlung.
+    assert image(paid, a).status_code == 202  # The credit works without a new payment.
 
 
 def test_failed_delivery_returns_the_credit(paid):
@@ -284,7 +284,7 @@ def test_failed_delivery_returns_the_credit(paid):
     media_id = image(paid, a, payment()).json()["id"]
     with paid.state.sessions.begin() as db:
         assert db.scalar(select(QuotaUse).where(QuotaUse.object_id == media_id)) is not None
-    # Der Worker meldet einen Fehler: Auftrag kaputt machen.
+    # The worker reports an error: break the job.
     for entry in paid.state.spool.inbox.iterdir():
         if entry.name == media_id:
             (entry / "job.json").write_text("{}")
@@ -361,7 +361,7 @@ def test_wishes_and_datasets_can_cost_something(paid):
     assert paid.client.get("/research/songs.csv", headers=a.auth).status_code == 402
 
 
-# --- Kasse ------------------------------------------------------------------
+# --- Cashier ------------------------------------------------------------------
 
 
 def settle(cashier: Cashier, **changes) -> dict:
@@ -453,10 +453,10 @@ def test_x402_settings_need_password_and_a_running_cashier(shop, facilitator):
             "/admin/settings/x402", data=x402_form(shop, csrf, **changes), headers={"Origin": BASE}
         )
 
-    assert "Kasse läuft nicht" in save().text
+    assert "cashier is not running" in save().text
     cashier = Cashier(choose(facilitator.url, "", "", allow_http=True), allow_mainnet=False)
     shop.state.payments.cashier = DirectClient(create_app(cashier))
-    assert "Passwort stimmt nicht" in save(password="falsch").text
+    assert "password is wrong" in save(password="wrong").text
     assert save(x402_network=k.MAINNET).status_code == 422
     assert save(x402_pay_to="").status_code == 422
     assert save(price_image="2").status_code == 422

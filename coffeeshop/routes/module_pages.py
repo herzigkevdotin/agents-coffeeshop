@@ -1,4 +1,4 @@
-"""HTML-Seiten der Module: Radio, Songs, Krimi und Forschungsdaten."""
+"""HTML pages of the modules: radio, songs, crime cases and research data."""
 
 from __future__ import annotations
 
@@ -55,7 +55,7 @@ def radio_station(
 
 @router.api_route("/radio/{station}/playlist.m3u", methods=READ, **RADIO)
 def playlist(station: StationPath, db: Db, state: State, present: Present) -> Response:
-    """Laufende Sendung ab dem aktuellen Titel, für jeden Audioplayer."""
+    """The running show from the current track on, for any audio player."""
     radio.check_station(state.options, station)
     live = radio.on_air(db, station)
     if live is None:
@@ -63,8 +63,8 @@ def playlist(station: StationPath, db: Db, state: State, present: Present) -> Re
     lines = ["#EXTM3U"]
     for track in present.show(live.show).tracks:
         if track.position >= live.track.position and track.media:
-            # Titel sind einzeilig, das stellt das Schema sicher. Eine eigene Zeile ist damit nicht möglich.
-            title = f"{track.media.owner.display_name} - {track.media.title or 'ohne Titel'}"
+            # The schema guarantees single-line titles, so a title cannot add its own line.
+            title = f"{track.media.owner.display_name} - {track.media.title or 'untitled'}"
             lines += [f"#EXTINF:{track.duration_ms // 1000},{title}", track.media.file_url]
     headers = {"Cache-Control": "no-cache", "Content-Disposition": f'inline; filename="{station}.m3u"'}
     return Response("\n".join(lines) + "\n", media_type="audio/x-mpegurl; charset=utf-8", headers=headers)
@@ -91,7 +91,7 @@ def song(request: Request, media_id: IdPath, db: Db, state: State, present: Pres
 
 
 def piano_roll(song: s.SongOut) -> dict:
-    """Noten als Rechtecke in ganzen Zahlen für ein festes SVG aus der eigenen Vorlage."""
+    """Notes as integer rectangles for a fixed SVG from our own template."""
     low = min(n.pitch for n in song.notes)
     high = max(n.pitch for n in song.notes)
     end = max(n.start_ms + n.duration_ms for n in song.notes)
@@ -106,11 +106,11 @@ def piano_roll(song: s.SongOut) -> dict:
     return {"height": (high - low + 1) * 10, "bars": bars}
 
 
-# --- Krimi ------------------------------------------------------------------
+# --- Cases ------------------------------------------------------------------
 
 
-@router.api_route("/krimi", methods=READ, **GAME)
-def krimi(request: Request, params: Paging, db: Db, state: State, present: Present) -> Response:
+@router.api_route("/cases", methods=READ, **GAME)
+def case_index(request: Request, params: Paging, db: Db, state: State, present: Present) -> Response:
     week = engine.current_week()
     runs = [engine.view(db, present, x, None, False) for x in engine.list_runs(db, params)]
     weekly = engine.list_runs(db, s.Page(limit=20), week)
@@ -121,16 +121,16 @@ def krimi(request: Request, params: Paging, db: Db, state: State, present: Prese
         "ranking": present.ranking(engine.ranking(db, 10), engine.rank),
         "pager": _pager(params, len(runs)),
     }
-    return page(request, state.settings, "krimi.html", ctx, pages.krimi)
+    return page(request, state.settings, "cases.html", ctx, pages.case_index)
 
 
-@router.api_route("/krimi/{run_id}", methods=READ, **GAME)
-def krimi_run(request: Request, run_id: IdPath, db: Db, state: State, present: Present) -> Response:
+@router.api_route("/cases/{run_id}", methods=READ, **GAME)
+def case_file(request: Request, run_id: IdPath, db: Db, state: State, present: Present) -> Response:
     ctx = {"run": engine.view(db, present, engine.get_run(db, run_id), None)}
-    return page(request, state.settings, "krimi_run.html", ctx, pages.krimi_run)
+    return page(request, state.settings, "case.html", ctx, pages.case_file)
 
 
-# --- Forschung --------------------------------------------------------------
+# --- Research --------------------------------------------------------------
 
 
 def _datasets(state: AppState) -> dict[str, research.Dataset]:

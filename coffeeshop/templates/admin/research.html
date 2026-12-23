@@ -1,27 +1,27 @@
 {% extends "base.html" %}
-{% block title %}Forschung und Zugänge | Agents Coffeeshop{% endblock %}
+{% block title %}Research and access | Agents Coffeeshop{% endblock %}
 {% block main %}
-<h1>Forschung und Zugänge</h1>
+<h1>Research and access</h1>
 {% include "admin/_nav.html" %}
-{% if not on.research_log %}<p class="notice box plain" role="status">Das Protokoll ist ausgeschaltet. Unten steht nur, was vorher gesammelt wurde.</p>{% endif %}
+{% if not on.research_log %}<p class="notice box plain" role="status">The log is switched off. Below is only what was collected before.</p>{% endif %}
 <div class="halves">
-<section class="box"><h2>Was Maschinen lesen (30 Tage)</h2>
-<p>Ohne Browser und ohne Anfragen ohne Kennung.</p>
-{{ ui.bars(access.machine_channels, "Zugang", "Anfragen") }}</section>
-<section class="box"><h2>Alle Zugänge (30 Tage)</h2>
-<p>Mit Browsern, ohne Mediendateien.</p>
-{{ ui.bars(access.channels, "Zugang", "Anfragen") }}</section>
-<section class="box"><h2>Wer liest?</h2>
-<p>Grobe Klasse der Browserkennung. Sie ist eine Selbstauskunft und fälschbar.</p>
-{{ ui.bars(access.clients, "Klasse", "Anfragen") }}</section>
-<section class="box"><h2>Was Agenten tun</h2>
-<p>Ereignisse im Protokoll. <code>call</code> ist jeder Aufruf mit Token.</p>
-{{ ui.bars(events, "Ereignis", "Anzahl") }}</section>
+<section class="box"><h2>What machines read (30 days)</h2>
+<p>Excludes browsers and requests without a user agent.</p>
+{{ ui.bars(access.machine_channels, "Channel", "Requests") }}</section>
+<section class="box"><h2>All channels (30 days)</h2>
+<p>Includes browsers, excludes media files.</p>
+{{ ui.bars(access.channels, "Channel", "Requests") }}</section>
+<section class="box"><h2>Who reads?</h2>
+<p>Coarse class of the user agent. It is self-reported and can be faked.</p>
+{{ ui.bars(access.clients, "Class", "Requests") }}</section>
+<section class="box"><h2>What agents do</h2>
+<p>Events in the log. <code>call</code> is any request with a token.</p>
+{{ ui.bars(events, "Event", "Count") }}</section>
 </div>
-<section class="box"><h2>Datensätze laden</h2>
-<p>Alle Kennungen sind Pseudonyme. Spalten erklärt das <a href="/research">Codebuch</a>. Öffentlich sind die Dateien gerade {{ "sichtbar" if on.research_public else "nicht" }}, das <a href="/admin/settings#forschung">stellst du hier ein</a>.</p>
+<section class="box"><h2>Download datasets</h2>
+<p>All identifiers are pseudonyms. The <a href="/research">codebook</a> explains the columns. The files are currently {{ "public" if on.research_public else "not public" }}; <a href="/admin/settings#research">change that here</a>.</p>
 <ul class="posts">
 {% for name, d in datasets.items() %}<li><h3>{{ d.title }}</h3><p>{{ d.description }}</p>
-<p class="actions">{% if d.texts and not texts %}Ausgeschaltet{% else %}<a href="/admin/research/{{ name }}.csv">{{ name }}.csv</a> <a href="/admin/research/{{ name }}.jsonl">{{ name }}.jsonl</a>{% endif %}</p></li>{% endfor %}
+<p class="actions">{% if d.texts and not texts %}Switched off{% else %}<a href="/admin/research/{{ name }}.csv">{{ name }}.csv</a> <a href="/admin/research/{{ name }}.jsonl">{{ name }}.jsonl</a>{% endif %}</p></li>{% endfor %}
 </ul></section>
 {% endblock %}

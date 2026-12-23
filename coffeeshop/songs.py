@@ -1,4 +1,4 @@
-"""Notenlisten: Merkmale, Umformungen und Stammbaum. Reine Zahlenarbeit, kein Ton."""
+"""Note lists: features, transformations and family tree. Pure number work, no sound."""
 
 from __future__ import annotations
 
@@ -30,20 +30,20 @@ def features(notes: list[dict[str, int]]) -> dict[str, int]:
 
 
 def _steps(notes: list[dict[str, int]]) -> Counter:
-    """Melodieschritte: Abstände aufeinanderfolgender Töne, unabhängig von Tonart und Tempo."""
+    """Melody steps: intervals between consecutive notes, independent of key and tempo."""
     line = [n["pitch"] for n in sorted(notes, key=lambda n: (n["start_ms"], n["pitch"]))]
     moves = [b - a for a, b in zip(line, line[1:], strict=False)]
     return Counter(zip(moves, moves[1:], strict=False)) or Counter(moves) or Counter({"single": 1})
 
 
 def similarity(one: list[dict[str, int]], two: list[dict[str, int]]) -> int:
-    """Gemeinsame Schrittpaare in Prozent (Dice). 100 heißt gleiche Melodie, auch transponiert."""
+    """Shared pairs of steps in percent (Dice). 100 means the same melody, transposed or not."""
     a, b = _steps(one), _steps(two)
     return round(200 * sum((a & b).values()) / (sum(a.values()) + sum(b.values())))
 
 
 def transform(parent: Song, data: s.RemixIn) -> s.MusicJob:
-    """Wendet die feste Liste von Umformungen an. Was nicht mehr in die Grenzen passt, wird abgelehnt."""
+    """Applies the fixed list of transformations. Whatever no longer fits the limits is rejected."""
     notes = [dict(n) for n in parent.notes]
     if data.reverse:
         end = max(n["start_ms"] + n["duration_ms"] for n in notes)
@@ -75,7 +75,7 @@ def transform(parent: Song, data: s.RemixIn) -> s.MusicJob:
 
 
 def get_song(db: Session, media_id: str) -> Song:
-    """Nur veröffentlichte Songs mit Noten. Uploads haben keine."""
+    """Only published songs with notes. Uploads have none."""
     song = db.get(Song, media_id)
     if song is None or song.media.status != "published" or song.media.owner.status != "active":
         raise not_found()
@@ -99,7 +99,7 @@ def new_song(db: Session, media_id: str, job: s.MusicJob, changes: dict[str, Any
 
 
 def family(db: Session, song: Song) -> list[Song]:
-    """Alle sichtbaren Verwandten, Eltern vor Kindern. Entfernte Songs bleiben als Lücke erhalten."""
+    """All visible relatives, parents before children. Removed songs stay as a gap."""
     query = (
         select(Song)
         .join(Media, Media.id == Song.media_id)
@@ -116,7 +116,7 @@ def visible(song: Song) -> bool:
 
 
 def tree(songs: list[Song]) -> list[tuple[int, Song]]:
-    """Stammbaum als flache Liste (Tiefe, Song) in Lesereihenfolge."""
+    """Family tree as a flat list (depth, song) in reading order."""
     ids = {x.media_id for x in songs}
     children: dict[str | None, list[Song]] = {}
     for x in songs:

@@ -1,7 +1,7 @@
-"""Start: `uvicorn --factory cashier.app:create_app`. Nur aus dem internen Netz erreichbar.
+"""Start: `uvicorn --factory cashier.app:create_app`. Reachable from the internal network only.
 
-Die Kasse hat keine Datenbank, keine Wallet und keinen privaten Schlüssel für Geld. Sie nimmt eine
-unterschriebene Vollmacht an, prüft sie, lässt sie buchen und meldet das Ergebnis.
+The cashier has no database, no wallet and no private key for money. It accepts a
+signed authorization, verifies it, has it settled and reports the result.
 """
 
 from __future__ import annotations
@@ -34,13 +34,13 @@ def _read(name: str) -> str:
 class Cashier:
     def __init__(self, facilitator: Facilitator, allow_mainnet: bool, pinned: str = ""):
         if pinned and not k.ADDRESS.match(pinned):
-            raise ValueError("X402_PAY_TO ist keine gültige Adresse")
+            raise ValueError("X402_PAY_TO is not a valid address")
         self.facilitator = facilitator
         self.networks = sorted(n for n in facilitator.networks if allow_mainnet or n != k.MAINNET)
         self.pinned = pinned
 
     def settle(self, raw: Any) -> dict[str, str]:
-        """Ergebnis: settled (gebucht), failed (sicher nichts gebucht) oder unclear (nachsehen)."""
+        """Result: settled, failed (certainly nothing settled) or unclear (needs a look)."""
         try:
             amount, pay_to, payload, network = self._checked(raw)
         except k.InvalidPayment as exc:
@@ -89,7 +89,7 @@ class Cashier:
                 return _result("settled", "", transaction)
             return _result("unclear", "unexpected_settle_response", transaction)
         reason = answer.get("errorReason")
-        # Mit Buchungsnummer oder ohne klare Absage kann das Geld schon unterwegs sein.
+        # With a transaction ID, or without a clear refusal, the money may already be on its way.
         doubtful = transaction or reason in (None, "", "settlement_pending", "unexpected_settle_error")
         if answer.get("success") is not False or status >= 500 or doubtful:
             return _result("unclear", reason or "unexpected_settle_error", transaction)
@@ -105,7 +105,7 @@ def create_app(cashier: Cashier | None = None) -> Starlette:
     if cashier is None:
         allow = os.environ.get("X402_ALLOW_MAINNET", "0")
         if allow not in ("0", "1"):
-            raise ValueError("X402_ALLOW_MAINNET muss 0 oder 1 sein")
+            raise ValueError("X402_ALLOW_MAINNET must be 0 or 1")
         name = os.environ.get("X402_FACILITATOR") or "x402org"
         facilitator = choose(name, _read("CDP_API_KEY_ID"), _read("CDP_API_KEY_SECRET"))
         cashier = Cashier(facilitator, allow == "1", os.environ.get("X402_PAY_TO", ""))

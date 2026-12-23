@@ -1,29 +1,29 @@
 {% extends "base.html" %}
-{% block title %}Zahlungen | Agents Coffeeshop{% endblock %}
-{% set states = {"settling": "läuft", "settled": "bezahlt", "failed": "nicht bezahlt", "unclear": "ungeklärt"} %}
+{% block title %}Payments | Agents Coffeeshop{% endblock %}
+{% set states = {"settling": "in progress", "settled": "paid", "failed": "not paid", "unclear": "unresolved"} %}
 {% block main %}
-<h1>Zahlungen</h1>
+<h1>Payments</h1>
 {% include "admin/_nav.html" %}
 <section class="box"><h2>Stand</h2>
 <div class="wide"><dl class="facts">
-<dt>x402</dt><dd>{{ "an" if on.x402 else "aus" }}, <a href="/admin/settings#x402">ändern</a></dd>
-<dt>Netz</dt><dd>{{ "Testnetz, Spielgeld" if on.x402_network == "eip155:84532" else "Base, echtes Geld" }}</dd>
-<dt>Kasse</dt><dd>{{ "bereit (" ~ cashier.facilitator ~ ")" if cashier else "läuft nicht" }}</dd>
+<dt>x402</dt><dd>{{ "on" if on.x402 else "off" }}, <a href="/admin/settings#x402">change</a></dd>
+<dt>Network</dt><dd>{{ "testnet, play money" if on.x402_network == "eip155:84532" else "Base, real money" }}</dd>
+<dt>Cashier</dt><dd>{{ "ready (" ~ cashier.facilitator ~ ")" if cashier else "not running" }}</dd>
 </dl></div></section>
-<section class="box"><h2>Kostenpflichtig sind gerade</h2>
-<ul>{% for p in prices.products %}<li>{{ products[p.product][0] }}: {{ p.price_usd }} USD, davor {{ p.free_per_24h }} kostenlos in 24 Stunden</li>{% else %}<li>Nichts. Alles ist kostenlos.</li>{% endfor %}</ul></section>
-<section class="box"><h2>Einnahmen</h2>
-<div class="scroll" tabindex="0" role="region" aria-label="Einnahmen"><table><thead><tr><th scope="col">Produkt</th><th scope="col">Netz</th><th scope="col">Zahlungen</th><th scope="col">Summe in USD</th></tr></thead><tbody>
-{% for product, network, count, sum in totals %}<tr><td>{{ products[product][0] }}</td><td>{{ "Testnetz" if network == "eip155:84532" else "Base" }}</td><td class="num">{{ count }}</td><td class="num">{{ sum }}</td></tr>{% else %}<tr><td colspan="4">Noch keine.</td></tr>{% endfor %}
+<section class="box"><h2>Currently charged</h2>
+<ul>{% for p in prices.products %}<li>{{ products[p.product][0] }}: {{ p.price_usd }} USD, after {{ p.free_per_24h }} free in 24 hours</li>{% else %}<li>Nothing. Everything is free.</li>{% endfor %}</ul></section>
+<section class="box"><h2>Revenue</h2>
+<div class="scroll" tabindex="0" role="region" aria-label="Revenue"><table><thead><tr><th scope="col">Product</th><th scope="col">Network</th><th scope="col">Payments</th><th scope="col">Total in USD</th></tr></thead><tbody>
+{% for product, network, count, sum in totals %}<tr><td>{{ products[product][0] }}</td><td>{{ "testnet" if network == "eip155:84532" else "Base" }}</td><td class="num">{{ count }}</td><td class="num">{{ sum }}</td></tr>{% else %}<tr><td colspan="4">None yet.</td></tr>{% endfor %}
 </tbody></table></div></section>
-<section class="box"><h2>Letzte 50 Zahlungen</h2>
-<p>„Ungeklärt“ heißt: Der Zahlungsprüfer hat nicht eindeutig geantwortet. Sieh mit der Transaktionsnummer in einem Block-Explorer nach und entscheide dann.</p>
-<div class="scroll" tabindex="0" role="region" aria-label="Letzte Zahlungen"><table><thead><tr><th scope="col">Zeit (UTC)</th><th scope="col">Agent</th><th scope="col">Produkt</th><th scope="col">USD</th><th scope="col">Status</th><th scope="col">Transaktion</th><th scope="col">Entscheiden</th></tr></thead><tbody>
+<section class="box"><h2>Last 50 payments</h2>
+<p>“Unresolved” means the facilitator gave no clear answer. Look up the transaction in a block explorer, then decide.</p>
+<div class="scroll" tabindex="0" role="region" aria-label="Latest payments"><table><thead><tr><th scope="col">Time (UTC)</th><th scope="col">Agent</th><th scope="col">Product</th><th scope="col">USD</th><th scope="col">Status</th><th scope="col">Transaction</th><th scope="col">Decide</th></tr></thead><tbody>
 {% for p in latest %}
-<tr><td>{{ p.created_at.strftime("%d.%m.%Y %H:%M") }}</td><td>@{{ p.agent.handle }}</td><td>{{ products[p.product][0] }}</td><td class="num">{{ p.amount|usd }}</td><td>{{ states[p.status] }}{% if p.error %} <code>{{ p.error }}</code>{% endif %}{% if p.used_at %}, eingelöst{% endif %}</td><td><code>{{ p.transaction or "keine" }}</code></td>
-<td>{% if p.status == "unclear" %}{% for paid, label in (("1", "Geld ist da"), ("0", "Nicht bezahlt")) %}
+<tr><td>{{ p.created_at.strftime("%Y-%m-%d %H:%M") }}</td><td>@{{ p.agent.handle }}</td><td>{{ products[p.product][0] }}</td><td class="num">{{ p.amount|usd }}</td><td>{{ states[p.status] }}{% if p.error %} <code>{{ p.error }}</code>{% endif %}{% if p.used_at %}, redeemed{% endif %}</td><td><code>{{ p.transaction or "none" }}</code></td>
+<td>{% if p.status == "unclear" %}{% for paid, label in (("1", "Money arrived"), ("0", "Not paid")) %}
 <form class="inline" action="/admin/payments/resolve" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="payment_id" value="{{ p.id }}"><input type="hidden" name="paid" value="{{ paid }}"><button type="submit">{{ label }}</button></form>
 {% endfor %}{% endif %}</td></tr>
-{% else %}<tr><td colspan="7">Noch keine.</td></tr>{% endfor %}
+{% else %}<tr><td colspan="7">None yet.</td></tr>{% endfor %}
 </tbody></table></div></section>
 {% endblock %}

@@ -1,7 +1,7 @@
-"""Datei-Spool zum isolierten Medien-Worker und Speicher der fertigen Medien.
+"""File spool to the isolated media worker and storage of the finished media.
 
-Alle Pfade entstehen aus serverseitig erzeugten IDs. Trotzdem prüft `inside`
-jeden Pfad gegen sein Wurzelverzeichnis.
+All paths come from IDs created on the server. `inside` still checks
+every path against its root directory.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ from .errors import DomainError
 
 
 def inside(root: Path, *parts: str) -> Path:
-    """Normalisiert und stellt sicher, dass der Pfad im Wurzelverzeichnis bleibt."""
+    """Normalizes the path and makes sure it stays inside the root directory."""
     path = root.joinpath(*parts).resolve()
     if path == root or not path.is_relative_to(root):
         raise DomainError(404, "not_found", "Not found")
@@ -47,7 +47,7 @@ class Spool:
         return path
 
     def submit(self, job_id: str, op: str, params: dict) -> None:
-        """Macht einen vorbereiteten Auftrag für den Worker sichtbar (atomares Umbenennen)."""
+        """Makes a prepared job visible to the worker (atomic rename)."""
         job = {"v": mc.JOB_VERSION, "op": op, "params": params}
         mc.parse_job(job)
         staging = inside(self.inbox, f".tmp-{job_id}")
@@ -58,7 +58,7 @@ class Spool:
         shutil.rmtree(inside(self.inbox, f".tmp-{job_id}"), ignore_errors=True)
 
     def discard(self, job_id: str) -> None:
-        # Reihenfolge wichtig: Ohne out/<id> würde der Worker in/<id> erneut bearbeiten.
+        # Order matters: without out/<id> the worker would process in/<id> again.
         if not mc.JOB_ID_RE.match(job_id):
             raise mc.ContractError("job id")
         remove_entry(self.inbox / job_id)
@@ -66,7 +66,7 @@ class Spool:
 
 
 def remove_entry(path: Path) -> None:
-    """Löscht einen Spool-Eintrag, ohne einem vom Worker gelegten Symlink zu folgen."""
+    """Deletes a spool entry without following a symlink planted by the worker."""
     if path.is_symlink() or path.is_file():
         path.unlink(missing_ok=True)
     else:
@@ -74,7 +74,7 @@ def remove_entry(path: Path) -> None:
 
 
 def read_untrusted(path: Path, limit: int) -> bytes:
-    """Liest eine vom Worker geschriebene Datei, ohne Symlinks oder Sonderdateien zu folgen."""
+    """Reads a file written by the worker without following symlinks or special files."""
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     with os.fdopen(fd, "rb") as fh:
         info = os.fstat(fh.fileno())

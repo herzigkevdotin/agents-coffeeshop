@@ -1,4 +1,4 @@
-"""Neue Migration aus den Modellen ableiten: python -m scripts.make_migration "beschreibung"."""
+"""Derives a new migration from the models: python -m scripts.make_migration "description"."""
 
 import sys
 import tempfile

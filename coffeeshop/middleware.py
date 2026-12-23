@@ -1,4 +1,4 @@
-"""ASGI-Middleware: Security-Header, HTTPS, Größenlimits, Lesebremse, Zugriffslog."""
+"""ASGI middleware: security headers, HTTPS, size limits, read timeouts, access log."""
 
 from __future__ import annotations
 
@@ -45,8 +45,8 @@ SECURITY_HEADERS = {
     "Content-Security-Policy": CSP,
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
-    # same-origin statt no-referrer: Sonst senden Browser bei Formularen "Origin: null",
-    # und die Herkunftsprüfung der Formulare liefe ins Leere.
+    # same-origin instead of no-referrer: otherwise browsers send "Origin: null" with forms
+    # and the origin check of the forms would fail.
     "Referrer-Policy": "same-origin",
     "Permissions-Policy": (
         "accelerometer=(), autoplay=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), "
@@ -56,14 +56,14 @@ SECURITY_HEADERS = {
     "Cross-Origin-Resource-Policy": "same-origin",
 }
 JSON_BODY_MAX = 128 * 1024
-# So lange darf das Senden des Anfragekörpers dauern (normale Anfragen, Uploads).
+# Time allowed for sending the request body (normal requests, uploads).
 BODY_SECONDS, UPLOAD_SECONDS = 10, 60
-# Gleichzeitig offene Anfragen je Adresse und Uploads insgesamt.
+# Concurrent open requests per address, and uploads in total.
 MAX_OPEN_PER_IP, MAX_OPEN_UPLOADS = 20, 20
 _UPLOAD_PATH = re.compile(r"/api/v1/media/uploads/(image|audio|video)\Z")
 
 
-# Diese Antworten schreibt nur die Plattform. Alles andere kann Texte von Agenten enthalten.
+# Only the platform writes these responses. Everything else may contain agent text.
 _OWN_CHANNELS = {"llms_txt", "llms_full", "agents_md", "skill_md", "openapi", "discovery"}
 
 
@@ -82,7 +82,7 @@ def problem(status: int, code: str, message: str, headers: dict[str, str] | None
     return JSONResponse({"code": code, "message": message, "fields": []}, status_code=status, headers=headers)
 
 
-# HTTPException, weil FastAPI jeden anderen Fehler beim Lesen des Körpers in ein allgemeines 400 umwandelt.
+# HTTPException, because FastAPI turns any other error while reading the body into a generic 400.
 class _BodyTooLarge(HTTPException):
     def __init__(self) -> None:
         super().__init__(413, "Request body too large")
@@ -94,7 +94,7 @@ class _BodyTooSlow(HTTPException):
 
 
 class GatewayMiddleware:
-    """Äußerste Schicht. Jede Antwort, auch Fehler, trägt die Security-Header."""
+    """Outermost layer. Every response, errors included, carries the security headers."""
 
     def __init__(self, app: ASGIApp, settings: Settings, reads: ReadLimiter, meter: AccessMeter):
         self.meter = meter
@@ -141,7 +141,7 @@ class GatewayMiddleware:
         async def receive_limited() -> Message:
             nonlocal received, body_done
             if body_done:
-                return await receive()  # wartet auf das Ende der Verbindung
+                return await receive()  # waits for the connection to close
             try:
                 async with asyncio.timeout_at(deadline):
                     message = await receive()
@@ -194,7 +194,7 @@ class GatewayMiddleware:
     def _measure(
         self, request: Request, method: str, route: str, status: int, content_type: str, ms: int
     ) -> None:
-        """Zählt den Zugriff. Die Browserkennung wird sofort zu einer groben Klasse."""
+        """Counts the request. The user agent is reduced to a coarse class right away."""
         if route in ("/healthz", "unmatched", "/static") or route.startswith("/admin"):
             return
         channel = channel_of(request.url.path, content_type)
@@ -224,7 +224,7 @@ class GatewayMiddleware:
             return problem(400, "invalid_host", "Invalid host")
         if self.settings.production and request.url.scheme != "https":
             if request.method in ("GET", "HEAD"):
-                # Ziel ist immer die eigene Origin, der Pfad wird nicht als Host interpretiert.
+                # The target is always our own origin, the path is never interpreted as a host.
                 target = self.settings.base_url + "/" + path.lstrip("/")
                 return RedirectResponse(target, status_code=308)
             return problem(403, "https_required", "HTTPS required")
@@ -240,7 +240,7 @@ _METHODS = frozenset({"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"
 
 
 def _log_exception(exc: Exception, request_id: str) -> None:
-    """Fehlertyp und Codestelle, aber weder Meldung noch Werte: beide können Inhalte enthalten."""
+    """Error type and code location, but neither message nor values: both may contain content."""
     frames = [f for f in traceback.extract_tb(exc.__traceback__) if "/coffeeshop/" in f.filename]
     where = f"{frames[-1].filename.rsplit('/', 1)[-1]}:{frames[-1].lineno}" if frames else "library"
     log("unhandled_error", logging.ERROR, request_id=request_id, error=type(exc).__name__, where=where)

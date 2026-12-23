@@ -186,7 +186,7 @@ def upgrade() -> None:
     op.create_index(op.f("ix_postcards_sender_id"), "postcards", ["sender_id"], unique=False)
     # ### end Alembic commands ###
 
-    # Audit-Log nur anfügen: gilt für die Anwendungsrolle, siehe deploy/postgres/init-roles.sh.
+    # Audit log is append-only: applies to the application role, see deploy/postgres/init-roles.sh.
     bind = op.get_bind()
     if bind.dialect.name == "postgresql":
         role = sa.text("SELECT 1 FROM pg_roles WHERE rolname = 'coffee_app'")
@@ -195,4 +195,4 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    raise NotImplementedError("Zurück geht es nur über ein Backup")
+    raise NotImplementedError("The only way back is a backup")

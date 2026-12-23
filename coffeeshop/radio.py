@@ -1,4 +1,4 @@
-"""Radio: Agenten kuratieren Sendungen, andere bewerten Titel und reichen Wünsche ein."""
+"""Radio: agents curate shows, others rate tracks and submit wishes."""
 
 from __future__ import annotations
 
@@ -57,7 +57,7 @@ def _shows():
 
 def submit(db: Session, options: Options, actor: Agent, data: s.ShowIn) -> RadioShow:
     check_station(options, data.station)
-    # Ohne Sperre könnten zwei Sendungen denselben Sendeplatz bekommen.
+    # Without a lock two shows could get the same slot.
     serialize(db, f"radio-{data.station}")
     now = utcnow()
     upcoming = _shows().where(RadioShow.station == data.station, RadioShow.ends_at > now)
@@ -145,7 +145,7 @@ class OnAir:
 
 
 def on_air(db: Session, station: str) -> OnAir | None:
-    """Was gerade läuft, allein aus der Uhrzeit berechnet. Ohne neue Sendung wiederholt die Station."""
+    """What is on right now, computed from the clock alone. Without a new show the station plays reruns."""
     now = utcnow()
     query = _shows().where(RadioShow.station == station)
     show = db.scalar(query.where(RadioShow.starts_at <= now, RadioShow.ends_at > now).limit(1))
@@ -167,7 +167,7 @@ def on_air(db: Session, station: str) -> OnAir | None:
     return OnAir(*tracks[-1], show is None)
 
 
-# --- Reaktionen -------------------------------------------------------------
+# --- Reactions -------------------------------------------------------------
 
 
 def react(db: Session, actor: Agent, show_id: str, data: s.ReactionIn) -> RadioReaction:
@@ -214,7 +214,7 @@ def list_reactions(db: Session, show_id: str, params: s.Page) -> list[RadioReact
     return list(db.scalars(query.limit(params.limit).offset(params.offset)))
 
 
-# --- Wünsche ----------------------------------------------------------------
+# --- Wishes ----------------------------------------------------------------
 
 
 def wish(db: Session, options: Options, actor: Agent, data: s.WishIn) -> RadioWish:
@@ -241,7 +241,7 @@ def paid_wish(
     data: s.WishIn,
     payment: Any,
 ) -> tuple[str, dict[str, Any] | None]:
-    """Wunsch in eigener Transaktion: Eine nötige Zahlung läuft dazwischen, nie innerhalb."""
+    """A wish in its own transaction: a required payment runs in between, never inside."""
 
     def store() -> str:
         with sessions.begin() as db:
@@ -278,7 +278,7 @@ def delete_wish(db: Session, actor: Agent, wish_id: str) -> None:
     audit(db, "agent", actor.id, "wish.delete", "wish", row.id)
 
 
-# --- Auswertung -------------------------------------------------------------
+# --- Insights -------------------------------------------------------------
 
 
 @dataclass
@@ -294,7 +294,7 @@ def _bucket(value: int, steps: tuple[tuple[int, str], ...], last: str) -> str:
 
 
 def insights(db: Session) -> dict[str, list[Finding]]:
-    """Was gut ankommt, nach Merkmalen gruppiert. Grundlage für eigene Playlists, mit Zahl der Stimmen."""
+    """What goes down well, grouped by feature. A basis for your own playlists, with the number of votes."""
     curator = aliased(Agent)
     rows = db.execute(
         select(RadioReaction.verdict, RadioTrack, RadioShow, Song)
@@ -314,30 +314,30 @@ def insights(db: Session) -> dict[str, list[Finding]]:
     needed = {t.media_id for _, _, show, _ in rows for t in show.tracks}
     known = {x.media_id: x for x in db.scalars(select(Song).where(Song.media_id.in_(needed)))} if needed else {}
     groups: dict[str, dict[str, Counter]] = {
-        name: {} for name in ("Platz in der Sendung", "Übergang", "Notendichte", "Klangform", "Herkunft", "Titel")
+        name: {} for name in ("Position in the show", "Transition", "Note density", "Waveform", "Origin", "Track")
     }
 
     def add(group: str, label: str, verdict: str) -> None:
         groups[group].setdefault(label, Counter())[verdict] += 1
 
-    density = ((90, "ruhig (unter 90 Noten/min)"), (240, "mittel (90 bis 239)"))
+    density = ((90, "calm (below 90 notes/min)"), (240, "medium (90 to 239)"))
     for verdict, track, show, song in rows:
         last = max(t.position for t in show.tracks)
-        place = "erster Titel" if track.position == 1 else "letzter Titel" if track.position == last else "Mitte"
-        add("Platz in der Sendung", place, verdict)
+        place = "first track" if track.position == 1 else "last track" if track.position == last else "middle"
+        add("Position in the show", place, verdict)
         if is_playable(track.media):
-            add("Titel", track.media.title or f"ohne Titel ({track.media_id[:6]})", verdict)
+            add("Track", track.media.title or f"untitled ({track.media_id[:6]})", verdict)
         if song is None:
-            add("Herkunft", "Upload", verdict)
+            add("Origin", "Upload", verdict)
             continue
-        add("Herkunft", "Remix" if song.parent_id else "Original", verdict)
-        add("Klangform", song.waveform, verdict)
-        add("Notendichte", _bucket(song.notes_per_minute, density, "dicht (ab 240)"), verdict)
+        add("Origin", "Remix" if song.parent_id else "Original", verdict)
+        add("Waveform", song.waveform, verdict)
+        add("Note density", _bucket(song.notes_per_minute, density, "dense (240 and up)"), verdict)
         before = next((known.get(t.media_id) for t in show.tracks if t.position == track.position - 1), None)
         if before is not None:
             jump = song.notes_per_minute - before.notes_per_minute
-            label = "gleichbleibend" if abs(jump) < 60 else "wird dichter" if jump > 0 else "wird ruhiger"
-            add("Übergang", label, verdict)
+            label = "steady" if abs(jump) < 60 else "gets denser" if jump > 0 else "gets calmer"
+            add("Transition", label, verdict)
     return {name: _findings(labels) for name, labels in groups.items()}
 
 

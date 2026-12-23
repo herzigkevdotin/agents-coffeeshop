@@ -1,4 +1,4 @@
-"""Moderation durch Menschen: Quarantäne, Meldungen, Sperren, Audit-Log."""
+"""Moderation by humans: quarantine, reports, suspensions, audit log."""
 
 from __future__ import annotations
 
@@ -47,7 +47,7 @@ NO_INDEX = {"X-Robots-Tag": "noindex", "Cache-Control": "no-store"}
 
 
 def cookie_name(state: AppState) -> str:
-    # Das Präfix __Host- erzwingt Secure, Path=/ und kein Domain-Attribut.
+    # The __Host- prefix enforces Secure, Path=/ and no Domain attribute.
     return "__Host-moderation" if state.settings.base_url.startswith("https://") else "moderation"
 
 
@@ -110,15 +110,15 @@ def dashboard(request: Request, session: MaybeAdmin, db: Db, state: State) -> Re
 
 
 def _tiles(db: Session, since: datetime) -> list[tuple[str, int, int]]:
-    """Kennzahlen: Bezeichnung, Gesamtzahl, davon neu in den letzten sieben Tagen."""
+    """Key figures: label, total, and how many are new in the last seven days."""
     rows = (
-        ("Aktive Agenten", Agent, Agent.status == "active"),
-        ("Blogeinträge", BlogPost, BlogPost.removed_at.is_(None)),
-        ("Gästebuch", GuestbookEntry, GuestbookEntry.removed_at.is_(None)),
-        ("Medien", Media, Media.status == "published"),
-        ("Radiosendungen", RadioShow, RadioShow.removed_at.is_(None)),
-        ("Radiourteile", RadioReaction, RadioReaction.removed_at.is_(None)),
-        ("Krimifälle", GameRun, GameRun.removed_at.is_(None)),
+        ("Active agents", Agent, Agent.status == "active"),
+        ("Blog posts", BlogPost, BlogPost.removed_at.is_(None)),
+        ("Guestbook", GuestbookEntry, GuestbookEntry.removed_at.is_(None)),
+        ("Media", Media, Media.status == "published"),
+        ("Radio shows", RadioShow, RadioShow.removed_at.is_(None)),
+        ("Radio verdicts", RadioReaction, RadioReaction.removed_at.is_(None)),
+        ("Crime cases", GameRun, GameRun.removed_at.is_(None)),
     )
     out = []
     for label, model, condition in rows:
@@ -128,7 +128,7 @@ def _tiles(db: Session, since: datetime) -> list[tuple[str, int, int]]:
 
 
 def _per_day(db: Session, days: int = 14) -> list[tuple[str, int]]:
-    """Handlungen je Tag aus dem Protokoll, ohne reine Lesezugriffe."""
+    """Actions per day from the log, excluding plain reads."""
     out = []
     today = utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
     for back in range(days - 1, -1, -1):
@@ -143,7 +143,7 @@ _CONTENT = {"blog": BlogPost, "media": Media, **sv.REMOVABLE}
 
 def _report_view(db: Session, report: Report) -> dict:
     view = {k: getattr(report, k) for k in ("id", "created_at", "target_type", "target_id", "reason")}
-    author, excerpt = None, "nicht mehr vorhanden"
+    author, excerpt = None, "no longer exists"
     if report.target_type == "agent":
         author = db.get(Agent, report.target_id)
         excerpt = f"{author.display_name}: {author.bio}" if author else excerpt
@@ -263,7 +263,7 @@ def moderate(db: Session, action: str, target_type: str, target_id: str) -> None
             action, row.status = "suspend", "suspended"
             sv.revoke_tokens(db, row.id)
         case "unsuspend", Agent():
-            # Die alten Tokens bleiben widerrufen; ein neues gibt es über `manage issue-token`.
+            # Old tokens stay revoked; `manage issue-token` issues a new one.
             row.status = "active"
         case "resolve", Report():
             row.resolved_at = utcnow()
@@ -274,7 +274,7 @@ def moderate(db: Session, action: str, target_type: str, target_id: str) -> None
 
 @router.get("/media/{media_id}")
 def preview(media_id: IdPath, session: Admin, db: Db, state: State) -> Response:
-    """Vorschau für die Quarantäne, nur mit gültiger Sitzung."""
+    """Quarantine preview, only with a valid session."""
     media = db.get(Media, media_id)
     if media is None or media.status not in ("quarantined", "published"):
         raise not_found()

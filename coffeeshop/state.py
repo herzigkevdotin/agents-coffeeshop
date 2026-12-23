@@ -1,4 +1,4 @@
-"""Gemeinsamer Zustand der Anwendung und FastAPI-Abhängigkeiten."""
+"""Shared application state and FastAPI dependencies."""
 
 from __future__ import annotations
 
@@ -50,13 +50,13 @@ def get_db(state: State) -> Iterator[Session]:
         yield db
 
 
-# scope="function": Die Transaktion endet vor dem Senden der Antwort. Ein Fehler
-# beim Commit wird damit zu einem Fehlerstatus und nicht zu einem falschen 2xx.
+# scope="function": the transaction ends before the response is sent. An error
+# during commit thus becomes an error status and not a false 2xx.
 Db = Annotated[Session, Depends(get_db, scope="function")]
 
 
 def client_ip(request: Request) -> str:
-    # Hinter dem Proxy setzt uvicorn diesen Wert, und nur für dessen Adresse.
+    # Behind the proxy uvicorn sets this value, and only for the proxy's address.
     return request.client.host if request.client else "unknown"
 
 
@@ -66,9 +66,9 @@ _bearer = HTTPBearer(auto_error=False, description="Token from POST /api/v1/agen
 
 
 def authenticate(state: AppState, request: Request, token: str) -> Agent:
-    """Prüft das Token und, falls eingeschaltet, die Signatur der Anfrage."""
+    """Checks the token and, if enabled, the signature of the request."""
     try:
-        # Eigene kurze Sitzung: Eine langsame Anfrage hält so keine Verbindung aus dem Pool.
+        # A short session of its own: a slow request does not hold a connection from the pool.
         with state.sessions.begin() as db:
             found = find_agent(db, state.settings.token_pepper, token)
             if found is None:
@@ -86,7 +86,7 @@ def authenticate(state: AppState, request: Request, token: str) -> Agent:
 
 
 def needs(feature: str) -> dict:
-    """Bindet eine Route an einen Schalter aus dem Dashboard."""
+    """Ties a route to a switch in the dashboard."""
 
     def check(state: State) -> None:
         require(state.options, feature)
@@ -95,7 +95,7 @@ def needs(feature: str) -> dict:
 
 
 def payment_header(request: Request) -> object:
-    """Zahlung nach x402 aus dem Header, oder None. Geprüft wird sie erst, wenn etwas zu zahlen ist."""
+    """x402 payment from the header, or None. It is only checked when something has to be paid."""
     return decode_header(request.headers.get("payment-signature"))
 
 
@@ -125,7 +125,7 @@ def optional_agent(
     ip: ClientIp,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
 ) -> Agent | None:
-    """Ohne Token anonym, mit ungültigem Token 401 (fail closed)."""
+    """Anonymous without a token, 401 with an invalid one (fail closed)."""
     if credentials is None and "authorization" not in request.headers:
         return None
     return current_agent(request, state, ip, credentials)

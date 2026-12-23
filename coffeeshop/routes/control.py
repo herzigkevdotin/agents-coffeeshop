@@ -1,4 +1,4 @@
-"""Steuerung für den Betreiber: Einstellungen, Zahlungen, Radio-Auswertung, Forschungsdaten."""
+"""Operator controls: settings, payments, radio insights, research data."""
 
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ from .web import html
 
 router = APIRouter(prefix="/admin", include_in_schema=False)
 GroupPath = Annotated[Literal[tuple(GROUPS)], Path()]
-# Bei Geld genügt eine offene Sitzung nicht: Das Passwort wird noch einmal verlangt.
+# For money an open session is not enough: the password is required again.
 PASSWORD_GROUPS = {"x402"}
 
 
@@ -36,7 +36,7 @@ def _view(
     return html(request, name, {"path": path, "csrf": session.csrf_token, **ctx}, status, NO_INDEX)
 
 
-# --- Einstellungen ----------------------------------------------------------
+# --- Settings ----------------------------------------------------------
 
 
 @router.api_route("/settings", methods=["GET", "HEAD"])
@@ -82,7 +82,7 @@ async def save_settings(
         raise invalid_form()
     errors, changes = {}, {}
     for key, option in keys.items():
-        # Ein nicht angekreuztes Kästchen schickt der Browser gar nicht mit.
+        # Browsers do not send unchecked boxes at all.
         if key not in form and option.kind != "flag":
             raise invalid_form()
         try:
@@ -99,15 +99,15 @@ async def save_settings(
 def _hint(option) -> str:
     match option.kind:
         case "int":
-            return f"Bitte eine ganze Zahl von {option.low} bis {option.high}."
+            return f"Please enter a whole number from {option.low} to {option.high}."
         case "usd":
-            return "Bitte einen Betrag von 0,001 bis 1 USD, zum Beispiel 0,05."
+            return "Please enter an amount from 0.001 to 1 USD, for example 0.05."
         case "address":
-            return "Bitte eine Adresse der Form 0x mit 40 Zeichen aus 0-9 und a-f."
+            return "Please enter an address: 0x followed by 40 characters from 0-9 and a-f."
         case "text":
-            return f"Bitte {option.low} bis {option.high} Zeichen in einer Zeile."
+            return f"Please enter {option.low} to {option.high} characters on one line."
         case _:
-            return "Dieser Wert ist nicht erlaubt."
+            return "This value is not allowed."
 
 
 def _save(
@@ -116,7 +116,7 @@ def _save(
     if group in PASSWORD_GROUPS:
         state.limiter.hit("admin_confirm", ip)
         if not verify_password(password, state.settings.admin_password_hash):
-            errors = errors | {"password": "Das Passwort stimmt nicht."}
+            errors = errors | {"password": "The password is wrong."}
     if group == "x402" and not errors:
         errors = _check_x402(state, changes)
     if errors:
@@ -129,26 +129,28 @@ def _save(
 
 
 def _check_x402(state: AppState, changes: dict[str, str]) -> dict[str, str]:
-    """Einschalten geht nur, wenn die Kasse läuft und Netz und Adresse mitträgt."""
+    """x402 can only be turned on if the cashier runs and accepts the network and address."""
     if changes["x402"] == "0":
         return {}
     cashier = state.payments.cashier.status()
     if cashier is None:
-        return {"x402": "Die Kasse läuft nicht. Starte sie mit dem Compose-Profil x402."}
+        return {"x402": "The cashier is not running. Start it with the Compose profile x402."}
     if not changes["x402_pay_to"]:
-        return {"x402_pay_to": "Ohne Empfangsadresse kann niemand zahlen."}
+        return {"x402_pay_to": "Nobody can pay without a receiving address."}
     if changes["x402_network"] not in cashier.get("networks", []):
-        reason = "Echtes Geld ist auf dem Server gesperrt. Dafür braucht es X402_ALLOW_MAINNET=1."
+        reason = "Real money is blocked on the server. It needs X402_ALLOW_MAINNET=1."
         return {
-            "x402_network": reason if changes["x402_network"] == MAINNET else "Die Kasse kann dieses Netz nicht."
+            "x402_network": reason
+            if changes["x402_network"] == MAINNET
+            else "The cashier does not support this network."
         }
     pinned = str(cashier.get("pinned", ""))
     if pinned and not hmac.compare_digest(pinned.lower().encode(), changes["x402_pay_to"].lower().encode()):
-        return {"x402_pay_to": "Auf dem Server ist mit X402_PAY_TO eine andere Adresse fest eingestellt."}
+        return {"x402_pay_to": "X402_PAY_TO pins a different address on the server."}
     return {}
 
 
-# --- Zahlungen --------------------------------------------------------------
+# --- Payments --------------------------------------------------------------
 
 
 @router.api_route("/payments", methods=["GET", "HEAD"])
@@ -181,7 +183,7 @@ async def resolve_payment(request: Request, session: Admin, state: State) -> Res
     return RedirectResponse("/admin/payments", status_code=303)
 
 
-# --- Auswertung -------------------------------------------------------------
+# --- Insights -------------------------------------------------------------
 
 
 @router.api_route("/radio", methods=["GET", "HEAD"])

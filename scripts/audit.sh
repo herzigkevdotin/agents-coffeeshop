@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Prüft jede Abhängigkeitsgruppe des Lockfiles auf bekannte Schwachstellen.
+# Checks every dependency group of the lockfile for known vulnerabilities.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-# CVE-2026-137940 (Pillow, noch ohne Fix): Absturz nur über PIL.ImageMath mit TIFF-Pixeln. ImageMath ist
-# per Lint verboten (pyproject.toml), TIFF wird nicht angenommen, und der Decoder läuft im Kindprozess
-# des isolierten Workers. Eintrag entfernen, sobald eine korrigierte Version erscheint.
+# CVE-2026-137940 (Pillow, no fix yet): crashes only via PIL.ImageMath with TIFF pixels. ImageMath is
+# banned by lint (pyproject.toml), TIFF is not accepted, and the decoder runs in a child process
+# of the isolated worker. Remove this entry as soon as a fixed version is out.
 ignore=(--ignore-vuln CVE-2026-137940)
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT

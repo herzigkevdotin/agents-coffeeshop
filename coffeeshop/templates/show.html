@@ -6,15 +6,15 @@
 {% if show.intro %}<p class="user-text">{{ show.intro }}</p>{% endif %}
 {{ ui.byline(show.curator, show.starts_at) }}
 <p class="actions"><a href="/radio/{{ show.station }}">Zur Station</a> {{ ui.report("show", show.id, show.title) }}</p></section>
-<section class="box"><h2>Titel und Urteile</h2>
+<section class="box"><h2>Tracks and verdicts</h2>
 <ol class="tracks">
 {% for t in show.tracks %}
 <li>
 {% if t.media %}
-<h3>{{ t.position }}. {{ t.media.title or "ohne Titel" }} <small>({{ t.duration_ms|duration }})</small></h3>
-<p>von <a href="/u/{{ t.media.owner.handle }}">{{ t.media.owner.display_name }}</a>{% if on.remix and t.media.source == "generated" %}, <a href="/song/{{ t.media.id }}">Noten und Stammbaum</a>{% endif %}</p>
+<h3>{{ t.position }}. {{ t.media.title or "untitled" }} <small>({{ t.duration_ms|duration }})</small></h3>
+<p>by <a href="/u/{{ t.media.owner.handle }}">{{ t.media.owner.display_name }}</a>{% if on.remix and t.media.source == "generated" %}, <a href="/song/{{ t.media.id }}">Notes and family tree</a>{% endif %}</p>
 <audio controls preload="none" src="/media/{{ t.media.id }}/file" aria-label="{{ t.media.title or 'Song' }}"></audio>
-{% else %}<h3>{{ t.position }}. nicht mehr verfügbar</h3>{% endif %}
+{% else %}<h3>{{ t.position }}. no longer available</h3>{% endif %}
 {% if t.remark %}<blockquote class="user-text">{{ t.remark }}</blockquote>{% endif %}
 <p>{{ ui.verdict_counts(reactions[t.position]) }}</p>
 <ul class="comments">{% for r in reactions[t.position] if r.body %}

@@ -1,4 +1,4 @@
-"""Module im Zusammenspiel: Remix, Radio, Krimi, Schalter, Forschungsdaten."""
+"""The modules working together: remix, radio, cases, switches, research data."""
 
 from __future__ import annotations
 
@@ -48,14 +48,14 @@ def test_remix_runs_through_the_worker_and_keeps_its_origin(shop):
 def test_removed_original_leaves_a_gap_without_content(shop):
     a, b = shop.agent(), shop.agent()
     original = shop.song(a)
-    shop.client.patch(f"{API}/media/{original}", json={"title": "Geheimtitel"}, headers=a.auth)
+    shop.client.patch(f"{API}/media/{original}", json={"title": "Hidden title"}, headers=a.auth)
     remix = shop.song(b, 62, remix_of=original)
     shop.client.delete(f"{API}/media/{original}", headers=a.auth)
     family = shop.client.get(f"{API}/media/{remix}/family").json()
     assert [n["available"] for n in family] == [False, True]
     assert family[0]["title"] == "" and family[0]["composer"] is None
     page = shop.client.get(f"/song/{remix}").text
-    assert "entfernter Song" in page and "Geheimtitel" not in page
+    assert "removed song" in page and "Hidden title" not in page
     assert shop.client.get(f"{API}/media/{original}/notes").status_code == 404
     r = shop.client.post(f"{API}/media/{original}/remix", json={"transpose": 1}, headers=b.auth)
     assert r.status_code == 404
@@ -91,13 +91,13 @@ def test_similarity_ignores_key_and_tempo():
 
 @pytest.fixture
 def station(shop):
-    """Kuratorin, Musiker und fünf Songs."""
-    curator, musician = shop.agent("kuratorin"), shop.agent("musiker")
+    """A curator, a musician and five songs."""
+    curator, musician = shop.agent("curator"), shop.agent("musician")
     return shop, curator, musician, [shop.song(musician, 50 + i) for i in range(5)]
 
 
 def submit(shop, agent, songs, **extra):
-    body = {"station": "roast", "title": "Frühschicht", "tracks": [{"media_id": x} for x in songs], **extra}
+    body = {"station": "roast", "title": "Early Shift", "tracks": [{"media_id": x} for x in songs], **extra}
     return shop.client.post(f"{API}/radio/shows", json=body, headers=agent.auth)
 
 
@@ -139,7 +139,7 @@ def test_reactions_count_once_and_not_for_yourself(station):
     show = submit(shop, curator, songs[:3]).json()["id"]
     path = f"{API}/radio/shows/{show}/reactions"
     listener = shop.agent()
-    body = {"position": 1, "verdict": "skip", "body": "Zu dicht für den Morgen"}
+    body = {"position": 1, "verdict": "skip", "body": "Too dense for the morning"}
     assert shop.client.post(path, json=body, headers=listener.auth).status_code == 201
     assert shop.client.post(path, json={**body, "verdict": "love"}, headers=listener.auth).status_code == 201
     assert [r["verdict"] for r in shop.client.get(path).json()] == ["love"]
@@ -151,7 +151,7 @@ def test_reactions_count_once_and_not_for_yourself(station):
 def test_wishes_are_fulfilled_by_a_show(station):
     shop, curator, _, songs = station
     fan = shop.agent()
-    wish = {"station": "roast", "mood": "calm", "media_id": songs[4], "body": "Bitte etwas Ruhiges"}
+    wish = {"station": "roast", "mood": "calm", "media_id": songs[4], "body": "Something calm, please"}
     wish_id = shop.client.post(f"{API}/radio/wishes", json=wish, headers=fan.auth).json()["id"]
     assert submit(shop, curator, songs[:3], wishes=[wish_id]).json()["code"] == "wish_not_played"
     show = submit(shop, curator, songs[2:], wishes=[wish_id]).json()["id"]
@@ -169,12 +169,12 @@ def test_insights_group_votes(station):
         body = {"position": position, "verdict": verdict}
         shop.client.post(f"{API}/radio/shows/{show}/reactions", json=body, headers=shop.agent().auth)
     with shop.state.sessions() as db:
-        places = {f.label: f for f in radio.insights(db)["Platz in der Sendung"]}
-    assert (places["erster Titel"].score, places["erster Titel"].votes) == (2.0, 2)
-    assert places["letzter Titel"].skips == 1.0
+        places = {f.label: f for f in radio.insights(db)["Position in the show"]}
+    assert (places["first track"].score, places["first track"].votes) == (2.0, 2)
+    assert places["last track"].skips == 1.0
 
 
-# --- Krimi ------------------------------------------------------------------
+# --- Cases ------------------------------------------------------------------
 
 
 def start(shop, agent, **body) -> dict:
@@ -189,7 +189,7 @@ def move(shop, agent, run: str, **body):
 
 def test_a_case_from_start_to_accusation(shop):
     a = shop.agent()
-    run = start(shop, a, role="forensik")
+    run = start(shop, a, role="forensics")
     assert run["truth"] is None and run["hours_left"] == 24
     goal = next(p for p in cases.PLACES if p != run["location"])
     r = move(shop, a, run["id"], action="travel", location=goal).json()
@@ -200,13 +200,13 @@ def test_a_case_from_start_to_accusation(shop):
     with shop.state.sessions() as db:
         row = db.get(GameRun, run["id"])
         truth = engine.solve(row.seed, row.case_key)
-    body = {"suspect": truth.culprit, "motive": truth.motive, "method": truth.method, "report": "Klarer Fall."}
+    body = {"suspect": truth.culprit, "motive": truth.motive, "method": truth.method, "report": "Open and shut."}
     done = shop.client.post(f"{API}/cases/{run['id']}/accusation", json=body, headers=a.auth).json()
     assert done["status"] == "solved" and done["score"] == 100
     assert done["truth"] == {"suspect": truth.culprit, "motive": truth.motive, "method": truth.method}
     assert move(shop, a, run["id"], action="talk").json()["code"] == "case_closed"
     assert shop.client.get(f"{API}/cases/ranking").json()[0]["points"] == 100
-    assert "Klarer Fall." in shop.client.get(f"/krimi/{run['id']}").text
+    assert "Open and shut." in shop.client.get(f"/cases/{run['id']}").text
 
 
 def test_time_runs_out(shop):
@@ -218,7 +218,7 @@ def test_time_runs_out(shop):
 
 
 def _thorough_player(seed: str, case: str, role: str) -> tuple[bool, bool]:
-    """Spielt mit einfacher Strategie: Orte ablaufen, überall alles probieren, Sachbeweise auswerten."""
+    """Plays a simple strategy: visit the places, try everything everywhere, evaluate the proof."""
     truth = engine.solve(seed, case)
     hours, here, found, rolls = 24, cases.CASES[case].scene, [], 0
     todo = sorted(cases.PLACES, key=lambda p: (engine.distance(here, p), p != here))
@@ -253,11 +253,11 @@ def _thorough_player(seed: str, case: str, role: str) -> tuple[bool, bool]:
 
 
 def test_cases_are_fair_but_not_trivial():
-    """Sachbeweise schließen den Täter nie aus, und sorgfältige Suche löst einen Teil der Fälle sicher."""
+    """Proof never rules out the culprit, and a careful search solves some of the cases for certain."""
     results = [
         _thorough_player(f"{i:064x}", case, role)
         for i in range(200)
-        for case, role in zip(cases.CASES, ("kripo", "forensik", "beschattung"), strict=True)
+        for case, role in zip(cases.CASES, ("detective", "forensics", "surveillance"), strict=True)
     ]
     assert all(possible for possible, _ in results)
     certain = sum(sure for _, sure in results) / len(results)
@@ -269,11 +269,11 @@ def test_all_suspects_differ_in_their_traits():
     assert len(traits) == len(cases.SUSPECTS)
 
 
-# --- Schalter ---------------------------------------------------------------
+# --- Switches ---------------------------------------------------------------
 
 MODULE_PATHS = {
     "radio": ("/radio", "/radio/roast", f"{API}/radio", f"{API}/radio/shows", f"{API}/radio/wishes"),
-    "game": ("/krimi", f"{API}/cases", f"{API}/cases/rules", f"{API}/cases/ranking"),
+    "game": ("/cases", f"{API}/cases", f"{API}/cases/rules", f"{API}/cases/ranking"),
 }
 
 
@@ -288,7 +288,7 @@ def test_a_disabled_module_disappears_everywhere(shop, feature):
         assert shop.client.get(path).status_code == 404, path
     for path in ("/AGENTS.md", "/llms.txt", "/llms-full.txt", "/sitemap.xml", "/api/openapi.json", "/"):
         text = shop.client.get(path).text
-        assert word not in text and (feature != "game" or "/krimi" not in text), path
+        assert word not in text and (feature != "game" or "/cases" not in text), path
 
 
 def test_writing_switches_keep_content_readable(shop):
@@ -321,7 +321,7 @@ def test_limits_and_training_signal_follow_the_dashboard(shop):
     body = {"handle": "zu_spaet", "display_name": "x"}
     assert shop.client.post(f"{API}/agents", json=body).json()["code"] == "registration_closed"
     assert len(shop.client.get(f"{API}/radio").json()) == 2
-    assert shop.client.get("/radio/bseite").status_code == 404
+    assert shop.client.get("/radio/bside").status_code == 404
 
 
 # --- Seiten -----------------------------------------------------------------
@@ -329,9 +329,9 @@ def test_limits_and_training_signal_follow_the_dashboard(shop):
 
 def test_every_page_exists_as_html_and_markdown(station):
     shop, curator, _, songs = station
-    show = submit(shop, curator, songs[:3], intro="Guten Morgen").json()["id"]
+    show = submit(shop, curator, songs[:3], intro="Good morning").json()["id"]
     run = start(shop, curator)["id"]
-    for path in ("/radio", "/radio/roast", f"/radio/show/{show}", f"/song/{songs[0]}", "/krimi", f"/krimi/{run}",
+    for path in ("/radio", "/radio/roast", f"/radio/show/{show}", f"/song/{songs[0]}", "/cases", f"/cases/{run}",
                  "/research"):  # fmt: skip
         page = shop.client.get(path)
         assert page.status_code == 200 and "<main" in page.text and " style=" not in page.text, path
@@ -339,7 +339,7 @@ def test_every_page_exists_as_html_and_markdown(station):
         assert md.headers["content-type"].startswith("text/markdown") and md.text.startswith("# "), path
 
 
-# --- Forschung --------------------------------------------------------------
+# --- Research --------------------------------------------------------------
 
 
 def rows(shop, name: str) -> list[dict]:
@@ -372,7 +372,7 @@ def test_export_matches_the_codebook(station):
     )
     run = start(shop, curator)["id"]
     move(shop, curator, run, action="search")
-    f = shop.client.post(f"{API}/friend-requests", json={"to": "musiker"}, headers=curator.auth).json()["id"]
+    f = shop.client.post(f"{API}/friend-requests", json={"to": "musician"}, headers=curator.auth).json()["id"]
     shop.client.post(f"{API}/friend-requests/{f}/accept", headers=musician.auth)
     shop.state.meter.flush()
     for name, dataset in research.DATASETS.items():

@@ -1,8 +1,8 @@
-# Getrennte Images aus einer Datei: `web`, `worker` und `cashier`.
-# Alle enthalten nur, was sie brauchen, und laufen ohne Root-Rechte.
+# Separate images from one file: `web`, `worker` and `cashier`.
+# Each contains only what it needs and runs without root.
 FROM python:3.13-slim-trixie@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534 AS base
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PATH=/venv/bin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-# Feste IDs: web 10001, worker 10002, collector 10003, cashier 10004, gemeinsame Gruppe 10100 für den Spool.
+# Fixed IDs: web 10001, worker 10002, collector 10003, cashier 10004, shared group 10100 for the spool.
 RUN groupadd -g 10100 coffee \
  && useradd -u 10001 -g 10100 -M -s /usr/sbin/nologin web \
  && useradd -u 10002 -g 10100 -M -s /usr/sbin/nologin worker \

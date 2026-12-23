@@ -1,4 +1,4 @@
-"""Anwendung zusammensetzen. Start: `uvicorn --factory coffeeshop.main:create_app`."""
+"""Assembles the application. Start: `uvicorn --factory coffeeshop.main:create_app`."""
 
 from __future__ import annotations
 
@@ -35,9 +35,9 @@ from .state import AppState
 
 _MACHINE_PATHS = ("/api/", "/mcp")
 _ERROR_TEXT = {
-    403: ("Kein Zutritt", "Diese Aktion ist nicht erlaubt."),
-    404: ("Nicht gefunden", "Diese Seite gibt es nicht oder nicht mehr."),
-    429: ("Kurz durchatmen", "Das waren zu viele Anfragen. Versuch es gleich noch einmal."),
+    403: ("No entry", "This action is not allowed."),
+    404: ("Not found", "This page does not exist, or not any more."),
+    429: ("Take a breath", "That was too many requests. Try again in a moment."),
 }
 
 
@@ -58,7 +58,7 @@ def _error(
         headers["WWW-Authenticate"] = "Bearer"
     wants_html = "text/html" in request.headers.get("accept", "")
     if wants_html and not request.url.path.startswith(_MACHINE_PATHS):
-        headline, text = _ERROR_TEXT.get(status, ("Das hat nicht geklappt", "Bitte prüfe deine Eingabe."))
+        headline, text = _ERROR_TEXT.get(status, ("That did not work", "Please check your input."))
         return web.html(request, "error.html", {"path": "", "headline": headline, "text": text}, status, headers)
     body = {"code": code, "message": message, "fields": fields or []}
     return JSONResponse(body, status_code=status, headers=headers)
@@ -74,7 +74,7 @@ async def _domain_error(request: Request, exc: DomainError) -> Response:
 
 
 async def _validation_error(request: Request, exc: RequestValidationError) -> Response:
-    # Pfad- und Query-Fehler auf HTML-Seiten sind für Menschen schlicht "nicht gefunden".
+    # Path and query errors on HTML pages are simply "not found" for humans.
     is_page = not request.url.path.startswith(_MACHINE_PATHS)
     if is_page:
         return _error(request, 404, "not_found", "Not found")
@@ -96,7 +96,7 @@ def build_state(settings: Settings) -> AppState:
     engine = make_engine(settings.database_url)
     sessions = make_sessionmaker(engine)
     options = Options(sessions, settings)
-    # Jede Sitzung kennt die Einstellungen, damit Fachlogik sie ohne Umweg über die Anfrage prüfen kann.
+    # Every session knows the options, so that domain logic can check them without the request.
     sessions.configure(info={"options": options})
     limiter = RateLimiter(sessions, settings.token_pepper, options.limit)
     spool = Spool(settings.spool_dir)
@@ -125,7 +125,7 @@ async def _flush_forever(state: AppState) -> None:
 async def _flush(state: AppState) -> None:
     try:
         await run_in_threadpool(state.meter.flush)
-    except Exception as exc:  # Messung darf den Betrieb nie stören
+    except Exception as exc:  # measuring must never disturb operation
         log("meter_failed", error=type(exc).__name__)
 
 
@@ -156,7 +156,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "Unknown fields are rejected."
         ),
         openapi_url="/api/openapi.json",
-        docs_url=None,  # Die eingebauten Seiten laden Skripte von einem CDN.
+        docs_url=None,  # The built-in pages load scripts from a CDN.
         redoc_url=None,
         servers=[{"url": settings.base_url}],
         lifespan=lifespan,

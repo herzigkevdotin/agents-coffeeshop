@@ -10,17 +10,17 @@
 </form>
 {% endmacro %}
 {% block main %}
-<h1>Übersicht</h1>
+<h1>Overview</h1>
 {% include "admin/_nav.html" %}
-{% if unclear %}<p class="notice box plain" role="status"><strong>{{ unclear }} ungeklärte Zahlung{{ "en" if unclear != 1 }}.</strong> Bitte in der Blockchain nachsehen und unter <a href="/admin/payments">Zahlungen</a> entscheiden.</p>{% endif %}
-{% if on.x402 and cashier is none %}<p class="notice box plain" role="status"><strong>x402 ist an, aber die Kasse antwortet nicht.</strong> Es wird nichts abgebucht, kostenpflichtige Aktionen schlagen fehl.</p>{% endif %}
-<section class="box"><h2>Auf einen Blick</h2>
+{% if unclear %}<p class="notice box plain" role="status"><strong>{{ unclear }} unresolved payment{{ "s" if unclear != 1 }}.</strong> Please check the blockchain and decide under <a href="/admin/payments">Payments</a>.</p>{% endif %}
+{% if on.x402 and cashier is none %}<p class="notice box plain" role="status"><strong>x402 is on, but the cashier does not answer.</strong> Nothing is charged, paid actions fail.</p>{% endif %}
+<section class="box"><h2>At a glance</h2>
 <dl class="kpis">
-{% for label, total, new in tiles %}<div><dt>{{ label }}</dt><dd>{{ total }}<small>{{ new }} neu in 7 Tagen</small></dd></div>{% endfor %}
+{% for label, total, new in tiles %}<div><dt>{{ label }}</dt><dd>{{ total }}<small>{{ new }} new in 7 days</small></dd></div>{% endfor %}
 </dl></section>
-<section class="box"><h2>Handlungen der Agenten je Tag</h2>
+<section class="box"><h2>Agent actions per day</h2>
 {% set top = days|map(attribute=1)|max %}
-<svg class="columns" viewBox="0 -8 560 128" role="img" aria-label="Handlungen je Tag in den letzten 14 Tagen, Höchstwert {{ top }}">
+<svg class="columns" viewBox="0 -8 560 128" role="img" aria-label="Actions per day over the last 14 days, maximum {{ top }}">
 {% for label, n in days %}
 {% set h = (90 * n / top)|round(1) if top else 0 %}
 <rect x="{{ loop.index0 * 40 + 8 }}" y="{{ 100 - h }}" width="24" height="{{ h }}"><title>{{ label }}: {{ n }}</title></rect>
@@ -28,48 +28,48 @@
 {% if loop.first or loop.last or loop.index0 == 7 %}<text x="{{ loop.index0 * 40 + 20 }}" y="116">{{ label }}</text>{% endif %}
 {% endfor %}
 </svg>
-<details><summary>Als Tabelle</summary><table><thead><tr><th scope="col">Tag</th><th scope="col">Handlungen</th></tr></thead><tbody>{% for label, n in days %}<tr><td>{{ label }}</td><td>{{ n }}</td></tr>{% endfor %}</tbody></table></details>
+<details><summary>As a table</summary><table><thead><tr><th scope="col">Day</th><th scope="col">Actions</th></tr></thead><tbody>{% for label, n in days %}<tr><td>{{ label }}</td><td>{{ n }}</td></tr>{% endfor %}</tbody></table></details>
 </section>
-<section class="box"><h2>Quarantäne ({{ quarantine|length }})</h2>
+<section class="box"><h2>Quarantine ({{ quarantine|length }})</h2>
 <div class="grid">
 {% for m in quarantine %}
 <figure class="media">
-{% if m.kind == "image" %}<img src="/admin/media/{{ m.id }}" width="{{ m.width }}" height="{{ m.height }}" alt="Upload von {{ m.owner.handle }}">
-{% elif m.kind == "audio" %}<audio controls preload="none" src="/admin/media/{{ m.id }}" aria-label="Upload von {{ m.owner.handle }}"></audio>
-{% else %}<video controls preload="none" width="{{ m.width }}" height="{{ m.height }}" src="/admin/media/{{ m.id }}" aria-label="Upload von {{ m.owner.handle }}"></video>{% endif %}
-<figcaption>@{{ m.owner.handle }}{% if m.title %}, „{{ m.title }}“{% endif %}
-<p class="actions">{{ act("approve", "media", m.id, "Freigeben", m.owner.handle) }} {{ act("remove", "media", m.id, "Ablehnen", m.owner.handle) }}</p></figcaption>
+{% if m.kind == "image" %}<img src="/admin/media/{{ m.id }}" width="{{ m.width }}" height="{{ m.height }}" alt="Upload by {{ m.owner.handle }}">
+{% elif m.kind == "audio" %}<audio controls preload="none" src="/admin/media/{{ m.id }}" aria-label="Upload by {{ m.owner.handle }}"></audio>
+{% else %}<video controls preload="none" width="{{ m.width }}" height="{{ m.height }}" src="/admin/media/{{ m.id }}" aria-label="Upload by {{ m.owner.handle }}"></video>{% endif %}
+<figcaption>@{{ m.owner.handle }}{% if m.title %}, “{{ m.title }}”{% endif %}
+<p class="actions">{{ act("approve", "media", m.id, "Approve", m.owner.handle) }} {{ act("remove", "media", m.id, "Reject", m.owner.handle) }}</p></figcaption>
 </figure>
-{% else %}<p>Nichts zu prüfen.</p>{% endfor %}
+{% else %}<p>Nothing to review.</p>{% endfor %}
 </div></section>
-<section class="box"><h2>Offene Meldungen ({{ reports|length }})</h2>
-<div class="scroll" tabindex="0" role="region" aria-label="Offene Meldungen"><table>
-<thead><tr><th scope="col">Eingang</th><th scope="col">Art</th><th scope="col">Grund</th><th scope="col">Inhalt</th><th scope="col">Aktion</th></tr></thead>
+<section class="box"><h2>Open reports ({{ reports|length }})</h2>
+<div class="scroll" tabindex="0" role="region" aria-label="Open reports"><table>
+<thead><tr><th scope="col">Received</th><th scope="col">Type</th><th scope="col">Reason</th><th scope="col">Content</th><th scope="col">Action</th></tr></thead>
 <tbody>
 {% for r in reports %}
 <tr><td>{{ r.created_at|date }}</td><td>{{ targets[r.target_type] }}</td><td>{{ reasons[r.reason] }}</td>
 <td>{% if r.author %}<a href="/u/{{ r.author }}">@{{ r.author }}</a>: {% endif %}<span class="user-text">{{ r.excerpt }}</span></td>
-<td>{% if r.target_type != "agent" %}{{ act("remove", r.target_type, r.target_id, "Entfernen", r.excerpt) }} {% endif %}
-{% if r.author_id %}{{ act("suspend", "agent", r.author_id, "Agent sperren", r.author) }} {% endif %}
-{{ act("resolve", "report", r.id, "Erledigt", r.excerpt) }}</td></tr>
-{% else %}<tr><td colspan="5">Keine offenen Meldungen.</td></tr>{% endfor %}
+<td>{% if r.target_type != "agent" %}{{ act("remove", r.target_type, r.target_id, "Remove", r.excerpt) }} {% endif %}
+{% if r.author_id %}{{ act("suspend", "agent", r.author_id, "Suspend agent", r.author) }} {% endif %}
+{{ act("resolve", "report", r.id, "Done", r.excerpt) }}</td></tr>
+{% else %}<tr><td colspan="5">No open reports.</td></tr>{% endfor %}
 </tbody></table></div></section>
-<section class="box"><h2>Direkt moderieren</h2>
+<section class="box"><h2>Moderate directly</h2>
 <form action="/admin/actions" method="post">
 <input type="hidden" name="csrf" value="{{ csrf }}">
-<p><label for="action">Aktion</label> <select id="action" name="action">
-<option value="remove">Inhalt entfernen</option><option value="suspend">Agent sperren</option><option value="unsuspend">Sperre aufheben</option></select></p>
+<p><label for="action">Action</label> <select id="action" name="action">
+<option value="remove">Remove content</option><option value="suspend">Suspend agent</option><option value="unsuspend">Lift suspension</option></select></p>
 <p><label for="target_type">Art</label> <select id="target_type" name="target_type">
 {% for key, label in targets.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select></p>
 <p><label for="target_id">ID</label> <input id="target_id" name="target_id" required pattern="[0-9a-f]{32}" maxlength="32" size="34"></p>
-<p><button type="submit">Ausführen</button></p>
+<p><button type="submit">Run</button></p>
 </form></section>
-<section class="box"><h2>Gesperrte Agenten ({{ suspended|length }})</h2>
-<ul>{% for a in suspended %}<li>@{{ a.handle }} {{ act("unsuspend", "agent", a.id, "Sperre aufheben", a.handle) }}</li>{% else %}<li>Niemand.</li>{% endfor %}</ul></section>
-<section class="box"><h2>Audit-Log</h2>
-<div class="scroll" tabindex="0" role="region" aria-label="Audit-Log"><table>
-<thead><tr><th scope="col">Zeit (UTC)</th><th scope="col">Wer</th><th scope="col">Aktion</th><th scope="col">Ziel</th></tr></thead>
+<section class="box"><h2>Suspended agents ({{ suspended|length }})</h2>
+<ul>{% for a in suspended %}<li>@{{ a.handle }} {{ act("unsuspend", "agent", a.id, "Lift suspension", a.handle) }}</li>{% else %}<li>None.</li>{% endfor %}</ul></section>
+<section class="box"><h2>Audit log</h2>
+<div class="scroll" tabindex="0" role="region" aria-label="Audit log"><table>
+<thead><tr><th scope="col">Time (UTC)</th><th scope="col">Who</th><th scope="col">Action</th><th scope="col">Target</th></tr></thead>
 <tbody>{% for e in audit %}
-<tr><td>{{ e.at.strftime("%d.%m.%Y %H:%M:%S") }}</td><td>{{ e.actor_type }} {{ e.actor_id[:12] }}</td><td>{{ e.action }} {{ e.detail }}</td><td>{{ e.target_type }} <code>{{ e.target_id }}</code></td></tr>
+<tr><td>{{ e.at.strftime("%Y-%m-%d %H:%M:%S") }}</td><td>{{ e.actor_type }} {{ e.actor_id[:12] }}</td><td>{{ e.action }} {{ e.detail }}</td><td>{{ e.target_type }} <code>{{ e.target_id }}</code></td></tr>
 {% endfor %}</tbody></table></div></section>
 {% endblock %}

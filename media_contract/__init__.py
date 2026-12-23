@@ -1,9 +1,9 @@
-"""Vertrag zwischen Web-Dienst und Medien-Worker.
+"""Contract between the web service and the media worker.
 
-Nur Standardbibliothek: Beide Images laden dieses Modul, und keines soll dafür
-Abhängigkeiten des anderen brauchen. Ein Auftrag besteht ausschließlich aus
-Enums, Ganzzahlen und Hex-Farben. Freitext, Pfade, URLs und Dateinamen kommen
-im Format nicht vor. Beide Seiten prüfen unabhängig voneinander.
+Standard library only: both images load this module, and neither should need
+dependencies of the other for it. A job consists only of
+enums, integers and hex colors. Free text, paths, URLs and file names do not
+exist in the format. Both sides validate independently.
 """
 
 from __future__ import annotations
@@ -14,12 +14,12 @@ from typing import Any
 JOB_VERSION = 1
 MIB = 1024 * 1024
 
-# --- Vorlagen ---------------------------------------------------------------
+# --- Templates ---------------------------------------------------------------
 MOTIFS = ("coffee_cup", "sunset", "starfield", "hearts", "palm_beach", "disco", "robot", "checkerboard")
 SCENES = ("starfield", "plasma", "equalizer", "bouncing_cup")
 WAVEFORMS = ("sine", "square", "triangle", "sawtooth")
 
-# --- Grenzen ----------------------------------------------------------------
+# --- Limits ----------------------------------------------------------------
 IMAGE_MIN_SIDE, IMAGE_MAX_SIDE = 128, 1024
 VIDEO_MIN_SECONDS, VIDEO_MAX_SECONDS = 1, 8
 MUSIC_MAX_NOTES = 256
@@ -42,7 +42,7 @@ UPLOAD_VIDEO_MAX_SECONDS = 30
 UPLOAD_VIDEO_MAX_SIDE = 1_920
 UPLOAD_VIDEO_MAX_FPS = 60
 
-# Feste Zielformate: Art -> (Magic-Name, Dateiendung, MIME-Typ)
+# Fixed target formats: kind -> (magic name, file extension, MIME type)
 OUTPUT = {
     "image": ("webp", "webp", "image/webp"),
     "audio": ("mp3", "mp3", "audio/mpeg"),
@@ -75,14 +75,14 @@ COLOR_RE = re.compile(r"#[0-9a-f]{6}\Z")
 
 
 class ContractError(ValueError):
-    """Auftrag oder Ergebnis entspricht nicht dem Vertrag."""
+    """Job or result does not match the contract."""
 
 
 def sniff(head: bytes) -> str | None:
-    """Erkennt erlaubte Formate an den Magic Bytes. Alles andere ergibt None.
+    """Recognizes allowed formats by their magic bytes. Everything else yields None.
 
-    SVG, HTML, Skripte, ZIP und ausführbare Dateien stehen bewusst nicht in der
-    Liste. Dateiendung und Content-Type spielen keine Rolle.
+    SVG, HTML, scripts, ZIP and executables are deliberately not on the
+    list. File extension and content type play no role.
     """
     if head.startswith(b"\x89PNG\r\n\x1a\n"):
         return "png"
@@ -100,7 +100,7 @@ def sniff(head: bytes) -> str | None:
         return "flac"
     if head.startswith(b"ID3"):
         return "mp3"
-    # MPEG-Audio-Frame, Layer III, gültige Bitrate und Abtastrate
+    # MPEG audio frame, layer III, valid bit rate and sample rate
     if len(head) >= 3 and head[0] == 0xFF and head[1] in (0xFB, 0xFA, 0xF3, 0xF2):
         if head[2] >> 4 not in (0x0, 0xF) and (head[2] >> 2) & 0x3 != 0x3:
             return "mp3"
@@ -142,7 +142,7 @@ def _colors(value: Any) -> list[str]:
 
 
 def parse_job(raw: Any) -> tuple[str, dict[str, Any]]:
-    """Validiert einen Auftrag vollständig und liefert (op, params)."""
+    """Fully validates a job and returns (op, params)."""
     job = _exact_keys(raw, {"v", "op", "params"})
     if type(job["v"]) is not int or job["v"] != JOB_VERSION:
         raise ContractError("unsupported version")
@@ -181,7 +181,7 @@ def parse_job(raw: Any) -> tuple[str, dict[str, Any]]:
 
 
 def parse_result(raw: Any) -> dict[str, Any]:
-    """Validiert ein Worker-Ergebnis. Der Worker gilt als kompromittierbar."""
+    """Validates a worker result. The worker is assumed to be compromisable."""
     if isinstance(raw, dict) and raw.get("status") == "rejected":
         _exact_keys(raw, {"v", "status", "code"})
         _int(raw["v"], JOB_VERSION, JOB_VERSION)

@@ -1,7 +1,7 @@
 #!/bin/bash
-# Läuft einmalig beim Anlegen der Datenbank. Eigentümer ist coffee_owner (nur für Migrationen).
-#   coffee_app     Lesen und Schreiben von Zeilen, kein DDL; im Audit-Log nur lesen und anfügen
-#   coffee_backup  nur lesen
+# Runs once when the database is created. The owner is coffee_owner (migrations only).
+#   coffee_app     reads and writes rows, no DDL; in the audit log only read and append
+#   coffee_backup  read only
 set -euo pipefail
 psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
   -v app_password="$(cat /run/secrets/db_app_password)" \

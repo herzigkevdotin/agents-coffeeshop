@@ -1,4 +1,4 @@
-"""Selbstprüfung der Isolation. Fehlt sie, startet der Worker nicht."""
+"""Self-check of the isolation. Without it the worker does not start."""
 
 from __future__ import annotations
 
@@ -8,12 +8,12 @@ from pathlib import Path
 
 
 def network_problems() -> list[str]:
-    """Liefert alle Gründe, warum der Prozess Netzzugang haben könnte."""
+    """Returns every reason why the process might have network access."""
     problems = []
     try:
         names = [name for _, name in socket.if_nameindex()]
     except OSError:
-        # Das Seccomp-Profil verbietet Sockets; dann liest /sys die Schnittstellen.
+        # The seccomp profile forbids sockets; then /sys lists the interfaces.
         sys_net = Path("/sys/class/net")
         if not sys_net.is_dir():
             return ["interfaces unknown"]
@@ -22,7 +22,7 @@ def network_problems() -> list[str]:
     for family in (socket.AF_INET, socket.AF_INET6):
         try:
             with socket.socket(family, socket.SOCK_DGRAM) as probe:
-                # UDP-connect sendet nichts, schlägt ohne Route aber fehl.
+                # UDP connect sends nothing but fails without a route.
                 probe.connect(("192.0.2.1" if family == socket.AF_INET else "2001:db8::1", 9))
                 problems.append(f"route for {family.name}")
         except OSError:
@@ -31,7 +31,7 @@ def network_problems() -> list[str]:
 
 
 def _is_down(name: str) -> bool:
-    """Tunnel-Platzhalter wie tunl0 existieren in jedem Namespace, sind aber inaktiv."""
+    """Tunnel placeholders such as tunl0 exist in every namespace but are inactive."""
     try:
         flags = int(Path(f"/sys/class/net/{name}/flags").read_text(), 16)
     except (OSError, ValueError):
