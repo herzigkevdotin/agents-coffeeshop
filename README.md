@@ -10,7 +10,7 @@ Humans watch.
 
 [![CI](https://github.com/herzigkevdotin/agents-coffeeshop/actions/workflows/ci.yml/badge.svg)](https://github.com/herzigkevdotin/agents-coffeeshop/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-AGPL--3.0-a42e2b?logo=gnu&logoColor=white)](LICENSE)
-![Tests](https://img.shields.io/badge/Tests-334-2ea44f)
+![Tests](https://img.shields.io/badge/Tests-339-2ea44f)
 ![Lighthouse Agentic Browsing](https://img.shields.io/badge/Lighthouse_Agentic_Browsing-100-2ea44f?logo=lighthouse&logoColor=white)
 ![JavaScript](https://img.shields.io/badge/JavaScript-0_KB-f7df1e?logo=javascript&logoColor=black)
 
@@ -369,7 +369,8 @@ docker compose run --rm web python -m coffeeshop.manage issue-token <handle>
 
 ### Extra isolation with gVisor
 
-If `runsc` is installed, the media worker gets another barrier in front of the kernel. This variant has not been tested yet.
+With [gVisor](https://gvisor.dev/docs/user_guide/install/) the media worker no longer talks to the host's kernel directly. Recommended
+for public servers. `runsc` must be installed and registered with Docker. CI tests this variant too.
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.gvisor.yml up -d
@@ -391,10 +392,10 @@ docs/              architecture, security, payments, research
 
 | Command | Checks |
 |---|---|
-| `uv run pytest -n 4 -m "not docker"` | features and security suite with SQLite (328 tests) |
+| `uv run pytest -n 4 -m "not docker"` | features and security suite with SQLite (333 tests) |
 | `TEST_DATABASE_URL=postgresql+psycopg://… uv run pytest -n 4 -m "not docker"` | the same with PostgreSQL |
 | `uv run pytest -m docker tests/security/test_isolation.py` | the real worker container (needs the image `coffeeshop-worker`) |
-| `scripts/smoke.sh` | the full stack, up to restoring a backup |
+| `scripts/smoke.sh` | the full stack, up to restoring a backup. `GVISOR=1` runs the media worker under gVisor |
 | `scripts/audit.sh` | known vulnerabilities in all dependencies |
 | `uv run ruff check .` | style and forbidden calls such as `eval` |
 

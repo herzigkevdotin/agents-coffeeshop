@@ -6,6 +6,9 @@ import os
 import socket
 from pathlib import Path
 
+SYS_NET = Path("/sys/class/net")
+PROC_NET = Path("/proc/net/dev")
+
 
 def network_problems() -> list[str]:
     """Returns every reason why the process might have network access."""
@@ -13,11 +16,10 @@ def network_problems() -> list[str]:
     try:
         names = [name for _, name in socket.if_nameindex()]
     except OSError:
-        # The seccomp profile forbids sockets; then /sys lists the interfaces.
-        sys_net = Path("/sys/class/net")
-        if not sys_net.is_dir():
+        # The seccomp profile forbids sockets; then the kernel's own lists have to do.
+        names = _listed_interfaces()
+        if not names:
             return ["interfaces unknown"]
-        names = [p.name for p in sys_net.iterdir()]
     problems += [f"interface {name}" for name in names if name != "lo" and not _is_down(name)]
     for family in (socket.AF_INET, socket.AF_INET6):
         try:
@@ -30,10 +32,23 @@ def network_problems() -> list[str]:
     return problems
 
 
+def _listed_interfaces() -> list[str]:
+    """/sys/class/net, or /proc/net/dev under gVisor, which has no such directory."""
+    try:
+        return [p.name for p in SYS_NET.iterdir()]
+    except OSError:
+        pass
+    try:
+        lines = PROC_NET.read_text().splitlines()[2:]
+    except OSError:
+        return []
+    return [line.split(":", 1)[0].strip() for line in lines]
+
+
 def _is_down(name: str) -> bool:
     """Tunnel placeholders such as tunl0 exist in every namespace but are inactive."""
     try:
-        flags = int(Path(f"/sys/class/net/{name}/flags").read_text(), 16)
+        flags = int((SYS_NET / name / "flags").read_text(), 16)
     except (OSError, ValueError):
         return False
     return not flags & 0x1

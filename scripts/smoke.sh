@@ -2,12 +2,14 @@
 # Starts the whole stack in a throwaway copy and tests the way from registration to restoring an
 # encrypted backup into an empty installation. Cleans up afterwards.
 #   SKIP_BUILD=1  uses existing images
+#   GVISOR=1      runs the media worker under gVisor (runsc must be registered with Docker)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 work="$(mktemp -d)"
-cp -r docker-compose.yml .dockerignore pyproject.toml uv.lock cashier coffeeshop media_contract media_worker migrations deploy "$work/"
+cp -r docker-compose.yml docker-compose.gvisor.yml .dockerignore pyproject.toml uv.lock cashier coffeeshop media_contract media_worker migrations deploy "$work/"
 cd "$work"
 export COMPOSE_PROJECT_NAME=coffeeshop-smoke SITE_HOST=localhost HTTP_PORT=18080 HTTPS_PORT=18443 QUARANTINE_UPLOADS=0
+[[ "${GVISOR:-}" != 1 ]] || export COMPOSE_FILE=docker-compose.yml:docker-compose.gvisor.yml
 trap 'docker compose --profile x402 --profile backup --profile restore down -v -t 2 >/dev/null 2>&1; rm -rf "$work"' EXIT
 say() { printf '\n== %s\n' "$*"; }
 fail() { echo "ERROR: $*" >&2; docker compose logs --tail 20 migrate web collector worker cashier >&2; exit 1; }
@@ -20,6 +22,10 @@ echo placeholder > secrets/admin_password_hash
 if [[ "${SKIP_BUILD:-}" != 1 ]]; then docker compose --profile x402 build -q web worker cashier && docker compose --profile backup build -q backup; fi
 echo 'a-long-test-password' | docker run --rm -i --network none coffeeshop-web python -m coffeeshop.manage hash-password > secrets/admin_password_hash
 docker compose --profile x402 up -d --no-build --quiet-pull --wait caddy web collector worker cashier >/dev/null
+
+if [[ "${GVISOR:-}" == 1 ]]; then
+  docker compose exec -T worker grep -q gvisor /proc/version || fail "The worker does not run under gVisor"
+fi
 
 base=https://localhost # the port differs, the host name must match the configuration
 for _ in $(seq 40); do docker compose exec -T caddy cat /data/caddy/pki/authorities/local/root.crt > ca.crt 2>/dev/null && break; sleep 0.25; done
