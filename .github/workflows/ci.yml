@@ -1,7 +1,7 @@
 name: CI
 on:
-  push: { branches: [main] }
-  pull_request:
+  push:
+  workflow_dispatch:
   schedule: [{ cron: "17 4 * * 1" }] # Neue Schwachstellen auch ohne Code-Änderung finden
 permissions: { contents: read }
 concurrency: { group: "ci-${{ github.ref }}", cancel-in-progress: true }

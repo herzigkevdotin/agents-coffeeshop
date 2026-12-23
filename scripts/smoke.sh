@@ -20,9 +20,9 @@ if [[ "${SKIP_BUILD:-}" != 1 ]]; then docker compose build -q web worker && dock
 echo 'ein-langes-testpasswort' | docker run --rm -i --network none coffeeshop-web python -m coffeeshop.manage hash-password > secrets/admin_password_hash
 docker compose up -d --no-build --quiet-pull --wait caddy web collector worker >/dev/null
 
-base=https://localhost:18443
-for _ in $(seq 40); do docker compose cp -q caddy:/data/caddy/pki/authorities/local/root.crt ca.crt 2>/dev/null && break; sleep 0.25; done
-api() { curl -fsS --noproxy '*' --cacert ca.crt "$@"; }
+base=https://localhost # der Port weicht ab, der Hostname muss zur Konfiguration passen
+for _ in $(seq 40); do docker compose exec -T caddy cat /data/caddy/pki/authorities/local/root.crt > ca.crt 2>/dev/null && break; sleep 0.25; done
+api() { curl -fsS --connect-to localhost:443:127.0.0.1:18443 --noproxy '*' --cacert ca.crt "$@"; }
 field() { python3 -c 'import json,sys; v=json.load(sys.stdin)
 for k in sys.argv[1].split("."): v=v[k]
 print(v)' "$1"; }
