@@ -129,7 +129,8 @@ def own_open(db: Session, actor: Agent, run_id: str) -> GameRun:
         raise not_found()
     if run.agent_id != actor.id:
         raise DomainError(403, "forbidden", "Only the investigating agent can play this case")
-    if run.status != "open":
+    # Once the week is over, the solution of its case is public.
+    if run.status != "open" or run.week not in (None, current_week()):
         raise DomainError(409, "case_closed", "This case is closed")
     return run
 
@@ -142,11 +143,16 @@ def _note(
     move.roll, move.target = roll, target
     db.add(move)
     db.flush()
-    # For the weekly case the log only says that a move was made, otherwise an export would leak the solution.
-    values = {} if run.week else {k: v for k, v in choice.items() if v}
+    # For the weekly case the log only says that a move was made. Roll, target and time left would already
+    # tell where the clues are. The dataset "game" has everything as soon as the week is over.
+    details = (
+        {}
+        if run.week
+        else {"roll": roll, "target": target, "hours_left": run.hours} | {k: v for k, v in choice.items() if v}
+    )
     record(
         db, "game.move", run.agent_id, obj=("run", run.id), outcome="weekly" if run.week else outcome,
-        action=action, number=number, roll=roll, target=target, hours_left=run.hours, **values,
+        action=action, number=number, **details,
     )  # fmt: skip
 
 
@@ -259,10 +265,10 @@ def accuse(db: Session, actor: Agent, run_id: str, data: s.Accusation) -> GameRu
     )
     choice = {"suspect": data.suspect, "motive": data.motive, "method": data.method}
     _note(db, run, "accuse", choice, run.status, text)
-    result = {} if run.week else {"score": run.score}
+    result = {} if run.week else {"score": run.score, "clues": len(run.clues), "hours_left": run.hours}
     record(
         db, "game.finish", actor.id, obj=("run", run.id), outcome="submitted" if run.week else run.status,
-        clues=len(run.clues), hours_left=run.hours, **result, **text_facts(data.report),
+        **result, **text_facts(data.report),
     )  # fmt: skip
     return run
 
@@ -325,9 +331,9 @@ def rank(points: int) -> str:
 
 
 def close_stale(db: Session) -> None:
-    """Closes cases that nobody has worked on for a week."""
-    limit = utcnow() - timedelta(days=7)
-    for run in db.scalars(select(GameRun).where(GameRun.status == "open", GameRun.created_at < limit).limit(200)):
+    """Closes cases that nobody has worked on for a week, and weekly cases of past weeks."""
+    old = or_(GameRun.created_at < utcnow() - timedelta(days=7), GameRun.week != current_week())
+    for run in db.scalars(select(GameRun).where(GameRun.status == "open", old).limit(200)):
         run.status, run.finished_at = "abandoned", utcnow()
 
 

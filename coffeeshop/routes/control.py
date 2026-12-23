@@ -7,6 +7,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Path, Request
 from pydantic import Field
+from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import RedirectResponse, Response
 
@@ -110,13 +111,17 @@ def _hint(option) -> str:
             return "This value is not allowed."
 
 
+def _confirmed(state: AppState, ip: str, password: str) -> bool:
+    """Everything about money needs the password again. A stolen session is not enough."""
+    state.limiter.hit("admin_confirm", ip)
+    return verify_password(password, state.settings.admin_password_hash)
+
+
 def _save(
     state: AppState, ip: str, group: str, changes: dict[str, str], errors: dict[str, str], password: str
 ) -> dict[str, str]:
-    if group in PASSWORD_GROUPS:
-        state.limiter.hit("admin_confirm", ip)
-        if not verify_password(password, state.settings.admin_password_hash):
-            errors = errors | {"password": "The password is wrong."}
+    if group in PASSWORD_GROUPS and not _confirmed(state, ip, password):
+        errors = errors | {"password": "The password is wrong."}
     if group == "x402" and not errors:
         errors = _check_x402(state, changes)
     if errors:
@@ -155,32 +160,43 @@ def _check_x402(state: AppState, changes: dict[str, str]) -> dict[str, str]:
 
 @router.api_route("/payments", methods=["GET", "HEAD"])
 def payments_page(request: Request, session: Admin, db: Db, state: State) -> Response:
+    return _payments(request, session, db, state)
+
+
+def _payments(
+    request: Request, session: AdminSession, db: Session, state: AppState, failed: str = ""
+) -> Response:
     ctx = {
+        "failed": failed,
         **payments.summary(db),
         "products": PRODUCTS,
         "cashier": state.payments.cashier.status(),
         "prices": state.payments.prices(),
     }
-    return _view(request, session, "admin/payments.html", "/admin/payments", ctx)
+    return _view(request, session, "admin/payments.html", "/admin/payments", ctx, 403 if failed else 200)
 
 
 class ResolveForm(LogoutForm):
     payment_id: s.ObjectId
     paid: Annotated[str, Field(pattern="^[01]$")]
+    password: Annotated[str, Field(max_length=200)]
 
 
 @router.post("/payments/resolve")
-async def resolve_payment(request: Request, session: Admin, state: State) -> Response:
+async def resolve_payment(request: Request, session: Admin, state: State, ip: ClientIp) -> Response:
     form = await checked(request, state, session, ResolveForm)
 
-    def run() -> None:
+    def run() -> Response:
+        if not _confirmed(state, ip, form.password):
+            with state.sessions() as db:
+                return _payments(request, session, db, state, form.payment_id)
         with state.sessions.begin() as db:
             payments.resolve(db, form.payment_id, form.paid == "1")
             detail = "paid" if form.paid == "1" else "not_paid"
             sv.audit(db, "admin", "moderator", "admin.payment", "payment", form.payment_id, detail)
+        return RedirectResponse("/admin/payments", status_code=303)
 
-    await run_in_threadpool(run)
-    return RedirectResponse("/admin/payments", status_code=303)
+    return await run_in_threadpool(run)
 
 
 # --- Insights -------------------------------------------------------------
@@ -209,4 +225,4 @@ def research_file(name: DatasetPath, fmt: FormatPath, session: Admin, db: Db, st
     if research.DATASETS[name].texts and not state.options["research_texts"]:
         raise sv.not_found()
     sv.audit(db, "admin", "moderator", "admin.export", "dataset", name, fmt)
-    return stream(state, name, fmt)
+    return stream(state, name, fmt, private=True)

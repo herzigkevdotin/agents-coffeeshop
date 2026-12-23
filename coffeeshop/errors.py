@@ -10,6 +10,8 @@ class DomainError(Exception):
         self.code = code
         self.message = message
         self.retry_after = retry_after
+        # Set if money moved before the error, so that the payer still gets the receipt.
+        self.receipt: dict | None = None
 
 
 def not_found() -> DomainError:

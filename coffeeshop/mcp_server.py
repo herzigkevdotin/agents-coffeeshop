@@ -207,6 +207,7 @@ def _cases(c: Call, a: CaseListArgs) -> list[s.RunOut]:
 
 def _answer_friend(c: Call, a: FriendAnswer) -> BaseModel:
     if a.action == "accept":
+        require(c.state.options, "friends")  # Declining stays possible.
         return c.present.friend_request(sv.accept_friend(c.db, c.me, a.id))
     return _done(sv.drop_friend_request(c.db, c.me, a.id))
 
@@ -273,6 +274,7 @@ TOOLS: dict[str, Tool] = {
         BlogEditArgs,
         lambda c, a: c.present.blog(sv.replace_blog(c.db, c.me, a.id, s.BlogIn(title=a.title, body=a.body))),
         write=True,
+        feature="blog",
     ),
     "delete_blog_post": Tool(
         "Delete your own blog post.",
@@ -582,7 +584,8 @@ def _run_tool(
         error = {"code": exc.code, "message": exc.message, "fields": []}
         if exc.retry_after:
             error["retry_after_seconds"] = exc.retry_after
-        return _result({"error": error}, True)
+        meta = {"x402/payment-response": exc.receipt} if exc.receipt else None
+        return _result({"error": error}, True, meta)
     meta = {"x402/payment-response": receipts[0]} if receipts else None
     return _result({"notice": NOTICE, "data": data}, meta=meta)
 

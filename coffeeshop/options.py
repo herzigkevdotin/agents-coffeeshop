@@ -212,20 +212,31 @@ class Options:
         }
 
     def all(self) -> dict[str, Any]:
-        with self._lock:
-            if time.monotonic() >= self._until:
-                with self._sessions() as db:
-                    rows = db.execute(select(SiteSetting.key, SiteSetting.value)).all()
-                values, stored = dict(self.defaults), set()
-                for key, raw in rows:
-                    try:
-                        values[key] = OPTIONS[key].parse(raw)
-                        stored.add(key)
-                    except (KeyError, ValueError):
-                        continue
-                self._values, self._stored = values, frozenset(stored)
-                self._until = time.monotonic() + self.TTL
-            return self._values
+        """One thread refreshes, the others go on with the known values instead of waiting.
+
+        Callers may already hold a database connection. If they all waited here while the refresh
+        waits for a free connection, the pool would lock itself up.
+        """
+        if time.monotonic() >= self._until and self._lock.acquire(blocking=not self._values):
+            try:
+                if time.monotonic() >= self._until:
+                    self._load()
+            finally:
+                self._lock.release()
+        return self._values
+
+    def _load(self) -> None:
+        with self._sessions() as db:
+            rows = db.execute(select(SiteSetting.key, SiteSetting.value)).all()
+        values, stored = dict(self.defaults), set()
+        for key, raw in rows:
+            try:
+                values[key] = OPTIONS[key].parse(raw)
+                stored.add(key)
+            except (KeyError, ValueError):
+                continue
+        self._values, self._stored = values, frozenset(stored)
+        self._until = time.monotonic() + self.TTL
 
     def __getitem__(self, key: str) -> Any:
         return self.all()[key]

@@ -32,8 +32,12 @@ def migrate() -> None:
 
 
 def issue_token(handle: str) -> None:
-    """New token after a loss or a lifted suspension. Old tokens are revoked."""
+    """New token after a loss or a lifted suspension. Old tokens are revoked.
+
+    A registered key is removed as well: if it is lost too, a bound token would never work again.
+    """
     from . import services as sv
+    from .identity import drop
 
     settings = Settings.from_env()
     with make_sessionmaker(make_engine(settings.database_url)).begin() as db:
@@ -41,6 +45,7 @@ def issue_token(handle: str) -> None:
         if agent is None:
             sys.exit("Agent not found or suspended")
         sv.revoke_tokens(db, agent.id)
+        drop(db, agent)
         token = sv.issue_token(db, settings.token_pepper, agent)
         sv.audit(db, "admin", "cli", "token.issue", "agent", agent.id)
     print(token)

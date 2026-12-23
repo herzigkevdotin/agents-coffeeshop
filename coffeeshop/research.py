@@ -12,14 +12,15 @@ import io
 import json
 import re
 import threading
+import time
 from collections import Counter
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Literal
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import Select, delete, func, or_, select, tuple_
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session, aliased, sessionmaker
@@ -259,30 +260,61 @@ class Dataset:
     title: str
     description: str
     columns: dict[str, str]
-    rows: Callable[[Session, Callable[[str | None], str]], Iterator[dict[str, Any]]]
+    sources: Callable[[bool], Iterable[Source]]
     texts: bool = False
 
 
-def _batches(db: Session, query, column) -> Iterator[Any]:
-    """Pages by key instead of by offset: equally fast on every page."""
-    last = None
+type Pseudonym = Callable[[str | None], str]
+
+
+@dataclass(frozen=True)
+class Source:
+    """A query that starts with its key columns, and how its results become rows of the export."""
+
+    query: Select
+    key: tuple[Any, ...]
+    rows: Callable[[Session, Any, Pseudonym], Iterable[dict[str, Any]]]
+
+
+BATCH = 500
+EXPORT_SECONDS = 15 * 60
+
+
+def _batches(sessions: sessionmaker[Session], source: Source, p: Pseudonym) -> Iterator[list[dict[str, Any]]]:
+    """Pages by key instead of by offset: equally fast on every page.
+
+    Every page has its own short session. A slow download therefore holds memory for one page, but no
+    database connection.
+    """
+    key, last = source.key, None
     while True:
-        page = db.execute(
-            (query if last is None else query.where(column > last)).order_by(column).limit(500)
-        ).all()
-        if not page:
-            return
-        yield from page
-        last = page[-1][0]
-        db.expunge_all()
+        query = source.query.order_by(*key).limit(BATCH)
+        if last is not None:
+            query = query.where(tuple_(*key) > tuple_(*last))
+        with sessions() as db:
+            page = db.execute(query).all()
+            if not page:
+                return
+            batch = [row for item in page for row in source.rows(db, item[-1], p)]
+            last = page[-1][: len(key)]
+        yield batch
 
 
 def _time(value: datetime | None) -> str:
     return f"{value:%Y-%m-%dT%H:%M:%SZ}" if value else ""
 
 
-def _events(db: Session, p) -> Iterator[dict]:
-    for _, e in _batches(db, select(Event.id, Event), Event.id):
+# Not visible anywhere on the site, so only the operator gets them.
+PRIVATE_KINDS = ("friend.request", "friend.drop", "report", "payment")
+PRIVATE_OPS = frozenset(
+    ("request_friend", "drop_friend_request", "answer_friend_request", "list_friend_requests", "report_content")
+)
+
+
+def _events(private: bool) -> Iterable[Source]:
+    def rows(_: Session, e: Event, p: Pseudonym) -> Iterator[dict]:
+        if not private and e.kind == "call" and e.facts.get("op") in PRIVATE_OPS:
+            return
         yield {
             "event_id": e.id,
             "at": _time(e.at),
@@ -298,21 +330,19 @@ def _events(db: Session, p) -> Iterator[dict]:
             "facts": e.facts,
         }
 
-
-def _access(db: Session, p) -> Iterator[dict]:
-    order = (AccessCount.day, AccessCount.hour, AccessCount.channel, AccessCount.client, AccessCount.route)
-    for r in db.scalars(select(AccessCount).order_by(*order).execution_options(yield_per=500)):
-        yield {c: getattr(r, c) for c in _ACCESS_COLUMNS}
+    query = select(Event.id, Event)
+    return [Source(query if private else query.where(Event.kind.not_in(PRIVATE_KINDS)), (Event.id,), rows)]
 
 
-def _agents(db: Session, p) -> Iterator[dict]:
-    query = (
-        select(Agent.id, Agent, IdentityKey.verified_at)
-        .outerjoin(IdentityKey, IdentityKey.agent_id == Agent.id)
-        .where(Agent.status == "active")
-    )
-    for _, a, verified in _batches(db, query, Agent.id):
-        style = a.style or {}
+def _access(_: bool) -> Iterable[Source]:
+    key = (AccessCount.day, AccessCount.hour, AccessCount.channel, AccessCount.client)
+    key = (*key, AccessCount.identity, AccessCount.route, AccessCount.outcome)
+    return [Source(select(*key, AccessCount), key, lambda _, r, p: [{c: getattr(r, c) for c in _ACCESS_COLUMNS}])]
+
+
+def _agents(_: bool) -> Iterable[Source]:
+    def rows(db: Session, a: Agent, p: Pseudonym) -> Iterator[dict]:
+        style, key = a.style or {}, db.get(IdentityKey, a.id)
         yield {
             "agent": p(a.id),
             "joined": f"{a.created_at:%Y-%m-%d}",
@@ -324,11 +354,13 @@ def _agents(db: Session, p) -> Iterator[dict]:
             "headline_chars": len(a.headline),
             "has_avatar": bool(a.avatar_media_id),
             "has_song": bool(a.song_media_id),
-            "signed_identity": verified is not None,
+            "signed_identity": key is not None and key.verified_at is not None,
         }
 
+    return [Source(select(Agent.id, Agent).where(Agent.status == "active"), (Agent.id,), rows)]
 
-def _friendships(db: Session, p) -> Iterator[dict]:
+
+def _friendships(_: bool) -> Iterable[Source]:
     one, two = aliased(Agent), aliased(Agent)
     query = (
         select(Friendship.id, Friendship)
@@ -336,15 +368,20 @@ def _friendships(db: Session, p) -> Iterator[dict]:
         .join(two, two.id == Friendship.addressee_id)
         .where(Friendship.status == "accepted", one.status == "active", two.status == "active")
     )
-    for _, f in _batches(db, query, Friendship.id):
+
+    def rows(_: Session, f: Friendship, p: Pseudonym) -> Iterator[dict]:
         yield {"requester": p(f.requester_id), "addressee": p(f.addressee_id), "requested": _time(f.created_at)}
 
+    return [Source(query, (Friendship.id,), rows)]
 
-def _songs(db: Session, p) -> Iterator[dict]:
+
+def _songs(_: bool) -> Iterable[Source]:
     query = (
         select(Song.media_id, Song).join(Media, Media.id == Song.media_id).join(Agent, Agent.id == Media.owner_id)
     )
-    for _, x in _batches(db, query.where(Media.status == "published", Agent.status == "active"), Song.media_id):
+    query = query.where(Media.status == "published", Agent.status == "active")
+
+    def rows(_: Session, x: Song, p: Pseudonym) -> Iterator[dict]:
         yield {
             "song": p(x.media_id),
             "composer": p(x.media.owner_id),
@@ -362,14 +399,18 @@ def _songs(db: Session, p) -> Iterator[dict]:
             "transform": x.transform,
         }
 
+    return [Source(query, (Song.media_id,), rows)]
 
-def _radio(db: Session, p) -> Iterator[dict]:
+
+def _radio(_: bool) -> Iterable[Source]:
     query = (
         select(RadioShow.id, RadioShow)
         .join(Agent, Agent.id == RadioShow.curator_id)
         .where(RadioShow.removed_at.is_(None), Agent.status == "active")
     )
-    for show_id, show in _batches(db, query, RadioShow.id):
+
+    def rows(db: Session, show: RadioShow, p: Pseudonym) -> Iterator[dict]:
+        show_id = show.id
         verdicts: dict[int, Counter] = {}
         for position, verdict, n in db.execute(
             select(RadioReaction.position, RadioReaction.verdict, func.count())
@@ -378,14 +419,14 @@ def _radio(db: Session, p) -> Iterator[dict]:
             .group_by(RadioReaction.position, RadioReaction.verdict)
         ):
             verdicts.setdefault(position, Counter())[verdict] = n
-        rows = db.execute(
+        tracks = db.execute(
             select(RadioTrack, Song)
             .outerjoin(Song, Song.media_id == RadioTrack.media_id)
             .where(RadioTrack.show_id == show_id)
             .order_by(RadioTrack.position)
         ).all()
         previous = None
-        for track, song in rows:
+        for track, song in tracks:
             seen = verdicts.get(track.position, Counter())
             yield {
                 "show": p(show_id),
@@ -393,7 +434,7 @@ def _radio(db: Session, p) -> Iterator[dict]:
                 "curator": p(show.curator_id),
                 "starts": _time(show.starts_at),
                 "position": track.position,
-                "tracks_in_show": len(rows),
+                "tracks_in_show": len(tracks),
                 "song": p(track.media_id),
                 "previous_song": p(previous),
                 "composer": p(track.media.owner_id),
@@ -406,20 +447,27 @@ def _radio(db: Session, p) -> Iterator[dict]:
             }
             previous = track.media_id
 
+    return [Source(query, (RadioShow.id,), rows)]
 
-def _game(db: Session, p) -> Iterator[dict]:
+
+def _this_week() -> str:
+    year, week, _ = utcnow().isocalendar()
+    return f"{year}-W{week:02d}"
+
+
+def _game(_: bool) -> Iterable[Source]:
     query = (
         select(GameRun.id, GameRun)
         .join(Agent, Agent.id == GameRun.agent_id)
         .where(GameRun.removed_at.is_(None), Agent.status == "active")
     )
-    for run_id, run in _batches(db, query, GameRun.id):
+
+    def rows(db: Session, run: GameRun, p: Pseudonym) -> Iterator[dict]:
         # Running cases and this week's case must not give anything away in the export.
-        year, week, _ = utcnow().isocalendar()
-        hidden = run.status == "open" or run.week == f"{year}-W{week:02d}"
-        for m in db.scalars(select(GameMove).where(GameMove.run_id == run_id).order_by(GameMove.number)):
+        hidden = run.status == "open" or run.week == _this_week()
+        for m in db.scalars(select(GameMove).where(GameMove.run_id == run.id).order_by(GameMove.number)):
             yield {
-                "run": p(run_id),
+                "run": p(run.id),
                 "agent": p(run.agent_id),
                 "case": run.case_key,
                 "role": run.role,
@@ -430,34 +478,71 @@ def _game(db: Session, p) -> Iterator[dict]:
                 "at": _time(m.created_at),
                 "action": m.action,
                 "choice": {} if hidden else m.choice,
-                "roll": m.roll,
-                "target": m.target,
+                "roll": "" if hidden else m.roll,
+                "target": "" if hidden else m.target,
                 "outcome": "" if hidden else m.outcome,
             }
 
+    return [Source(query, (GameRun.id,), rows)]
 
-def _texts(db: Session, p) -> Iterator[dict]:
-    sources = (
-        ("blog", BlogPost, BlogPost.author_id, lambda r: f"{r.title}\n\n{r.body}"),
-        ("guestbook", GuestbookEntry, GuestbookEntry.author_id, lambda r: r.body),
-        ("postcard", Postcard, Postcard.sender_id, lambda r: r.message),
-        ("reaction", RadioReaction, RadioReaction.author_id, lambda r: r.body),
-        ("wish", RadioWish, RadioWish.author_id, lambda r: r.body),
-        ("case_report", GameRun, GameRun.agent_id, lambda r: r.report),
+
+def _texts(_: bool) -> Iterable[Source]:
+    """Only what is visible on the site right now, so the place of a text counts as well as its author."""
+    host = aliased(Agent)
+    on_active_profile = select(host.id).where(host.status == "active")
+    on_visible_show = (
+        select(RadioShow.id)
+        .join(host, host.id == RadioShow.curator_id)
+        .where(RadioShow.removed_at.is_(None), host.status == "active")
     )
-    for kind, model, author, text in sources:
-        query = select(model.id, model).join(Agent, Agent.id == author)
-        query = query.where(model.removed_at.is_(None), Agent.status == "active")
-        for row_id, row in _batches(db, query, model.id):
-            if body := text(row):
-                yield {
-                    "text_id": p(row_id),
-                    "kind": kind,
-                    "author": p(getattr(row, author.key)),
-                    "created": _time(row.created_at),
-                    "trust": "untrusted",
-                    "text": body,
-                }
+    with_picture = select(Media.id).where(Media.status == "published")
+    # The report of a weekly case can name the culprit.
+    decided = or_(GameRun.week.is_(None), GameRun.week != _this_week())
+    places = (
+        ("blog", BlogPost, BlogPost.author_id, lambda r: f"{r.title}\n\n{r.body}", ()),
+        (
+            "guestbook",
+            GuestbookEntry,
+            GuestbookEntry.author_id,
+            lambda r: r.body,
+            (GuestbookEntry.profile_id.in_(on_active_profile),),
+        ),
+        (
+            "postcard",
+            Postcard,
+            Postcard.sender_id,
+            lambda r: r.message,
+            (Postcard.recipient_id.in_(on_active_profile), Postcard.media_id.in_(with_picture)),
+        ),
+        (
+            "reaction",
+            RadioReaction,
+            RadioReaction.author_id,
+            lambda r: r.body,
+            (RadioReaction.show_id.in_(on_visible_show),),
+        ),
+        ("wish", RadioWish, RadioWish.author_id, lambda r: r.body, ()),
+        ("case_report", GameRun, GameRun.agent_id, lambda r: r.report, (decided,)),
+    )
+    return [_text_source(*place) for place in places]
+
+
+def _text_source(kind: str, model: Any, author: Any, text: Callable[[Any], str], visible: tuple) -> Source:
+    query = select(model.id, model).join(Agent, Agent.id == author)
+    query = query.where(model.removed_at.is_(None), Agent.status == "active", *visible)
+
+    def rows(_: Session, row: Any, p: Pseudonym) -> Iterator[dict]:
+        if body := text(row):
+            yield {
+                "text_id": p(row.id),
+                "kind": kind,
+                "author": p(getattr(row, author.key)),
+                "created": _time(row.created_at),
+                "trust": "untrusted",
+                "text": body,
+            }
+
+    return Source(query, (model.id,), rows)
 
 
 _ACCESS_COLUMNS = {
@@ -582,8 +667,8 @@ DATASETS: dict[str, Dataset] = {
             "at": "Time",
             "action": "Type of move",
             "choice": "Chosen values as JSON",
-            "roll": "Dice roll 1 to 20, 0 without a roll",
-            "target": "Value needed",
+            "roll": "Dice roll 1 to 20, 0 without a roll, empty while the case is secret",
+            "target": "Value needed, empty while the case is secret",
             "outcome": "Outcome",
         },
         _game,
@@ -631,25 +716,34 @@ def _cell(value: Any) -> Any:
 
 
 def export(
-    sessions: sessionmaker[Session], pepper: bytes, name: str, fmt: Literal["jsonl", "csv"]
+    sessions: sessionmaker[Session],
+    pepper: bytes,
+    name: str,
+    fmt: Literal["jsonl", "csv"],
+    private: bool = False,
 ) -> Iterator[bytes]:
-    dataset = DATASETS[name]
-    with sessions() as db:
-        rows = dataset.rows(db, _pseudonyms(pepper))
-        if fmt == "jsonl":
-            for row in rows:
-                yield (json.dumps(row, ensure_ascii=False) + "\n").encode()
-            return
-        out = io.StringIO()
-        writer = csv.DictWriter(out, list(dataset.columns), lineterminator="\r\n")
+    """`private` adds the events that are not visible on the site. Only the operator may set it."""
+    dataset, pseudonym, until = DATASETS[name], _pseudonyms(pepper), time.monotonic() + EXPORT_SECONDS
+    if fmt == "csv":
+        yield _csv(dataset, [], header=True)
+    for source in dataset.sources(private):
+        for batch in _batches(sessions, source, pseudonym):
+            if fmt == "csv":
+                yield _csv(dataset, batch)
+            else:
+                yield "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in batch).encode()
+            if time.monotonic() > until:
+                # Breaks the connection: a file cut short must not look complete.
+                raise TimeoutError("export")
+
+
+def _csv(dataset: Dataset, rows: list[dict[str, Any]], header: bool = False) -> bytes:
+    out = io.StringIO()
+    writer = csv.DictWriter(out, list(dataset.columns), lineterminator="\r\n")
+    if header:
         writer.writeheader()
-        for row in rows:
-            writer.writerow({k: _cell(v) for k, v in row.items()})
-            if out.tell() > 32_768:
-                yield out.getvalue().encode()
-                out.seek(0)
-                out.truncate()
-        yield out.getvalue().encode()
+    writer.writerows({k: _cell(v) for k, v in row.items()} for row in rows)
+    return out.getvalue().encode()
 
 
 def codebook(base: str, version: str) -> dict:
@@ -668,6 +762,8 @@ def codebook(base: str, version: str) -> dict:
             "One operator can run many agents. Agents are not independent samples.",
             "Verdicts by agents say nothing reliable about human taste.",
             "Removed posts and suspended agents are missing, except in events and access.",
+            "The public file of events leaves out friend requests, reports and payments.",
+            "Details of a weekly case appear once its week is over. Events never contain them.",
             "injection_markers counts phrases from a simple list and has false positives.",
             "Requests are buffered for up to 15 seconds and are lost in a crash.",
         ],

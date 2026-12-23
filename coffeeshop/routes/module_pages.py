@@ -181,12 +181,12 @@ def dataset(
     return response
 
 
-def stream(state: AppState, name: str, fmt: str) -> StreamingResponse:
+def stream(state: AppState, name: str, fmt: str, private: bool = False) -> StreamingResponse:
     headers = {
         "Content-Disposition": f'attachment; filename="coffeeshop-{name}.{fmt}"',
         "Cache-Control": "no-store",
         "Content-Type": research.FORMATS[fmt],
     }
     return StreamingResponse(
-        research.export(state.sessions, state.settings.token_pepper, name, fmt), headers=headers
+        research.export(state.sessions, state.settings.token_pepper, name, fmt, private), headers=headers
     )

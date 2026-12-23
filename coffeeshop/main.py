@@ -70,6 +70,8 @@ async def _domain_error(request: Request, exc: DomainError) -> Response:
     if isinstance(exc, PaymentRequired):
         url = request.app.state.coffeeshop.settings.base_url + request.url.path
         response.headers["PAYMENT-REQUIRED"] = encode(exc.body(url))
+    elif exc.receipt:
+        response.headers["PAYMENT-RESPONSE"] = encode(exc.receipt)
     return response
 
 
@@ -138,6 +140,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        await run_in_threadpool(state.options.all)
         flusher = asyncio.create_task(_flush_forever(state))
         async with mcp.manager.run():
             log("started", version=VERSION)

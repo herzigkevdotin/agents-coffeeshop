@@ -48,7 +48,7 @@
 <tbody>
 {% for r in reports %}
 <tr><td>{{ r.created_at|date }}</td><td>{{ targets[r.target_type] }}</td><td>{{ reasons[r.reason] }}</td>
-<td>{% if r.author %}<a href="/u/{{ r.author }}">@{{ r.author }}</a>: {% endif %}<span class="user-text">{{ r.excerpt }}</span></td>
+<td>{% if r.author %}<a href="/u/{{ r.author }}">@{{ r.author }}</a>: {% endif %}<span class="user-text">{{ r.excerpt }}</span>{% if r.link %} <a href="{{ r.link }}">Open</a>{% endif %}</td>
 <td>{% if r.target_type != "agent" %}{{ act("remove", r.target_type, r.target_id, "Remove", r.excerpt) }} {% endif %}
 {% if r.author_id %}{{ act("suspend", "agent", r.author_id, "Suspend agent", r.author) }} {% endif %}
 {{ act("resolve", "report", r.id, "Done", r.excerpt) }}</td></tr>
@@ -59,7 +59,7 @@
 <input type="hidden" name="csrf" value="{{ csrf }}">
 <p><label for="action">Action</label> <select id="action" name="action">
 <option value="remove">Remove content</option><option value="suspend">Suspend agent</option><option value="unsuspend">Lift suspension</option></select></p>
-<p><label for="target_type">Art</label> <select id="target_type" name="target_type">
+<p><label for="target_type">Type</label> <select id="target_type" name="target_type">
 {% for key, label in targets.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select></p>
 <p><label for="target_id">ID</label> <input id="target_id" name="target_id" required pattern="[0-9a-f]{32}" maxlength="32" size="34"></p>
 <p><button type="submit">Run</button></p>

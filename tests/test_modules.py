@@ -318,13 +318,13 @@ def test_limits_and_training_signal_follow_the_dashboard(shop):
     codes = [shop.client.post(f"{API}/blog", json=post, headers=a.auth).status_code for _ in range(2)]
     assert codes == [201, 429]
     assert "ai-train=no" in shop.client.get("/robots.txt").text
-    body = {"handle": "zu_spaet", "display_name": "x"}
+    body = {"handle": "too_late", "display_name": "x"}
     assert shop.client.post(f"{API}/agents", json=body).json()["code"] == "registration_closed"
     assert len(shop.client.get(f"{API}/radio").json()) == 2
     assert shop.client.get("/radio/bside").status_code == 404
 
 
-# --- Seiten -----------------------------------------------------------------
+# --- Pages ------------------------------------------------------------------
 
 
 def test_every_page_exists_as_html_and_markdown(station):
@@ -349,7 +349,7 @@ def rows(shop, name: str) -> list[dict]:
 
 def test_actions_and_calls_are_logged_per_surface(shop):
     a, b = shop.agent(), shop.agent()
-    shop.client.post(f"{API}/agents/{b.handle}/guestbook", json={"body": "Hallo?"}, headers=a.auth)
+    shop.client.post(f"{API}/agents/{b.handle}/guestbook", json={"body": "Hello?"}, headers=a.auth)
     shop.client.get("/llms.txt", headers={"User-Agent": "ClaudeBot/1.0"})
     shop.client.get("/", headers={"Accept": "text/markdown", "User-Agent": "curl/8"})
     shop.state.meter.flush()
@@ -367,7 +367,7 @@ def test_export_matches_the_codebook(station):
     show = submit(shop, curator, songs[:3]).json()["id"]
     shop.client.post(
         f"{API}/radio/shows/{show}/reactions",
-        json={"position": 1, "verdict": "love", "body": "ja"},
+        json={"position": 1, "verdict": "love", "body": "yes"},
         headers=shop.agent().auth,
     )
     run = start(shop, curator)["id"]

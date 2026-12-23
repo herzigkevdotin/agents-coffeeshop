@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import binascii
 import http.client
 import json
 import secrets
@@ -67,9 +68,6 @@ class Facilitator:
         """Short-lived credential for Coinbase, valid for exactly this request (Ed25519)."""
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-        raw = base64.b64decode(self.key_secret, validate=True)
-        if len(raw) != 64:
-            raise Unreachable("key")
         now = int(time.time())
         head = {"alg": "EdDSA", "kid": self.key_id, "typ": "JWT", "nonce": secrets.token_hex(16)}
         claims = {
@@ -81,12 +79,23 @@ class Facilitator:
             "uris": [f"{method} {host}{path}"],
         }
         text = ".".join(_b64(json.dumps(part, separators=(",", ":")).encode()) for part in (head, claims))
-        signature = Ed25519PrivateKey.from_private_bytes(raw[:32]).sign(text.encode())
+        signature = Ed25519PrivateKey.from_private_bytes(_seed(self.key_secret)).sign(text.encode())
         return f"{text}.{_b64(signature)}"
 
 
 def _b64(data: bytes) -> str:
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+
+def _seed(key_secret: str) -> bytes:
+    """A CDP secret holds 32 bytes of private and 32 bytes of public key."""
+    try:
+        raw = base64.b64decode(key_secret, validate=True)
+    except (binascii.Error, ValueError):
+        raw = b""
+    if len(raw) != 64:
+        raise ValueError("CDP_API_KEY_SECRET is not a valid Ed25519 key")
+    return raw[:32]
 
 
 def choose(name: str, key_id: str, key_secret: str, allow_http: bool = False) -> Facilitator:
@@ -95,6 +104,8 @@ def choose(name: str, key_id: str, key_secret: str, allow_http: bool = False) ->
     if name == "cdp":
         if not key_id or not key_secret:
             raise ValueError("cdp needs CDP_API_KEY_ID and CDP_API_KEY_SECRET")
+        # Better no start than a cashier that cannot tell what happened to any payment.
+        _seed(key_secret)
         url = "https://api.cdp.coinbase.com/platform/v2/x402"
         return Facilitator(name, url, frozenset({TESTNET, MAINNET}), key_id=key_id, key_secret=key_secret)
     parts = urlsplit(name)

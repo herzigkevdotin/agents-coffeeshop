@@ -272,7 +272,7 @@ def test_unclear_settlement_never_charges_twice(paid, facilitator, answer):
     row = payments(paid)[0]
     assert row.status == "unclear" and row.used_at is None
     client, csrf = paid.login()
-    form = {"csrf": csrf, "payment_id": row.id, "paid": "1"}
+    form = {"csrf": csrf, "payment_id": row.id, "paid": "1", "password": PASSWORD}
     r = client.post("/admin/payments/resolve", data=form, headers={"Origin": BASE})
     assert r.status_code == 303
     assert image(paid, a).status_code == 202  # The credit works without a new payment.

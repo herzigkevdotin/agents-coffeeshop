@@ -47,7 +47,7 @@ class MediaJobs:
     def _reserve(self, media: dict[str, str], song: tuple[s.MusicJob, dict[str, Any]] | None = None) -> None:
         """Creates the row if a job slot is still free.
 
-        The quota comes last: whoever fails at another limit should not have to pay.
+        The quota comes last: whoever fails for any other reason should not have to pay.
         """
         media = Media(**media)
         with self._sessions.begin() as db:
@@ -65,7 +65,6 @@ class MediaJobs:
                 raise DomainError(409, "media_quota", "Media quota reached, delete something first")
             if db.scalar(stored) >= self._max_total_bytes:
                 raise DomainError(503, "storage_full", "Media storage is full", retry_after=3600)
-            self._payments.consume(db, media.owner_id, PRODUCT[media.kind], media.id)
             db.add(media)
             db.flush()
             facts, parent = {"media_kind": media.kind, "template": media.template}, ""
@@ -80,6 +79,7 @@ class MediaJobs:
             owner = db.get_one(songs.Song, parent).media.owner_id if parent else None
             record(db, kind, media.owner_id, owner, ("media", media.id), parent, **facts)
             audit(db, "agent", media.owner_id, f"media.{media.source}", "media", media.id, media.kind)
+            self._payments.consume(db, media.owner_id, PRODUCT[media.kind], media.id)
 
     def generate(
         self,

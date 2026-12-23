@@ -189,8 +189,15 @@ class Payments:
         credit = None
         if used >= self.options[f"free_{product}"]:
             query = select(Payment).where(Payment.agent_id == agent_id, Payment.product == product)
-            query = query.where(Payment.status == "settled", Payment.used_at.is_(None))
-            credit = db.scalar(query.order_by(Payment.created_at).limit(1))
+            # Play money from the testnet must not buy anything once the shop runs on real money.
+            query = query.where(Payment.network == self.options["x402_network"])
+            paid = query.where(Payment.status == "settled", Payment.used_at.is_(None))
+            credit = db.scalar(paid.order_by(Payment.created_at).limit(1))
+            if credit is None and db.scalar(query.where(Payment.status.in_(("settling", "unclear"))).limit(1)):
+                # Asking for money again here would make the agent pay twice.
+                raise DomainError(
+                    409, "payment_unclear", "An earlier payment is still being checked. Do not pay again", 30
+                )
             if credit is None:
                 raise PaymentRequired(product, self._wanted(product))
             credit.used_at, credit.object_id = utcnow(), object_id
@@ -210,7 +217,14 @@ class Payments:
             if payment is None:
                 raise
             receipt = self._settle(agent_id, ip, need, payment)
-            return action(), receipt
+            try:
+                return action(), receipt
+            except PaymentRequired:
+                raise
+            except DomainError as exc:
+                exc.receipt = receipt
+                exc.message += ". Your payment is kept as credit, so repeat the request without paying again"
+                raise
 
     def _settle(self, agent_id: str, ip: str, need: PaymentRequired, payment: Any) -> dict[str, Any]:
         wanted, amount = need.wanted, int(need.wanted["amount"])

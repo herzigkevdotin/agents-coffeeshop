@@ -285,10 +285,12 @@ def test_pseudonyms_replace_every_id(open_shop):
 
 def test_export_hides_removed_and_suspended_content(open_shop):
     world = fill(open_shop, f"{MARK} secret")
+    post = {"title": "t", "body": f"{MARK} by c"}
+    assert open_shop.client.post("/api/v1/blog", json=post, headers=world.c.auth).status_code == 201
     session = open_shop.login()
     assert open_shop.moderate(session, "suspend", "agent", world.a.id).status_code == 303
     assert open_shop.moderate(session, "suspend", "agent", world.b.id).status_code == 303
-    assert MARK in open_shop.client.get("/research/texts.jsonl").text  # comment by c
+    assert MARK in open_shop.client.get("/research/texts.jsonl").text  # blog post by c
     assert open_shop.moderate(session, "suspend", "agent", world.c.id).status_code == 303
     assert MARK not in open_shop.client.get("/research/texts.jsonl").text
 

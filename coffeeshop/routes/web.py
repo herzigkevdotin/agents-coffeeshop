@@ -46,7 +46,7 @@ env = Environment(
 
 
 def _date(value: datetime) -> str:
-    return f"{value:%d.%m.%Y}"
+    return f"{value:%b} {value.day}, {value.year}"
 
 
 def _duration(ms: int) -> str:

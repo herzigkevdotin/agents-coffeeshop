@@ -43,6 +43,32 @@ def _unb64(value: str) -> bytes:
     return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
 
 
+# y coordinates of the points of small order. With such a "key" signatures fit almost any text.
+_FIELD = 2**255 - 19
+_WEAK = frozenset(
+    int.from_bytes(bytes.fromhex(y), "little")
+    for y in (
+        "00" * 32,
+        "01" + "00" * 31,
+        "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
+        "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
+        "ec" + "ff" * 30 + "7f",
+    )
+)
+
+
+def usable_key(public_key: str) -> bool:
+    """One key has exactly one spelling, otherwise several agents could register the same one."""
+    try:
+        raw = _unb64(public_key)
+    except (ValueError, binascii.Error):
+        return False
+    if len(raw) != 32 or base64.urlsafe_b64encode(raw).rstrip(b"=").decode() != public_key:
+        return False
+    y = int.from_bytes(raw, "little") & (2**255 - 1)
+    return y < _FIELD and y not in _WEAK
+
+
 def thumbprint(public_key: str) -> str:
     """Thumbprint of the key according to RFC 7638."""
     jwk = f'{{"crv":"Ed25519","kty":"OKP","x":"{public_key}"}}'
@@ -86,7 +112,7 @@ def prove(
         raw = _unb64(signature)
     except (ValueError, binascii.Error):
         raise failed from None
-    if not _verified(public_key, raw, text.encode()):
+    if not usable_key(public_key) or not _verified(public_key, raw, text.encode()):
         raise failed
     row.public_key, row.thumbprint, row.verified_at = public_key, thumbprint(public_key), utcnow()
     row.challenge_hash, row.challenge_expires = "", None

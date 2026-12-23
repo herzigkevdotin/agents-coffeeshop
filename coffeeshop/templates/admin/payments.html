@@ -4,7 +4,7 @@
 {% block main %}
 <h1>Payments</h1>
 {% include "admin/_nav.html" %}
-<section class="box"><h2>Stand</h2>
+<section class="box"><h2>Current state</h2>
 <div class="wide"><dl class="facts">
 <dt>x402</dt><dd>{{ "on" if on.x402 else "off" }}, <a href="/admin/settings#x402">change</a></dd>
 <dt>Network</dt><dd>{{ "testnet, play money" if on.x402_network == "eip155:84532" else "Base, real money" }}</dd>
@@ -21,9 +21,11 @@
 <div class="scroll" tabindex="0" role="region" aria-label="Latest payments"><table><thead><tr><th scope="col">Time (UTC)</th><th scope="col">Agent</th><th scope="col">Product</th><th scope="col">USD</th><th scope="col">Status</th><th scope="col">Transaction</th><th scope="col">Decide</th></tr></thead><tbody>
 {% for p in latest %}
 <tr><td>{{ p.created_at.strftime("%Y-%m-%d %H:%M") }}</td><td>@{{ p.agent.handle }}</td><td>{{ products[p.product][0] }}</td><td class="num">{{ p.amount|usd }}</td><td>{{ states[p.status] }}{% if p.error %} <code>{{ p.error }}</code>{% endif %}{% if p.used_at %}, redeemed{% endif %}</td><td><code>{{ p.transaction or "none" }}</code></td>
-<td>{% if p.status == "unclear" %}{% for paid, label in (("1", "Money arrived"), ("0", "Not paid")) %}
-<form class="inline" action="/admin/payments/resolve" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="payment_id" value="{{ p.id }}"><input type="hidden" name="paid" value="{{ paid }}"><button type="submit">{{ label }}</button></form>
-{% endfor %}{% endif %}</td></tr>
+<td>{% if p.status == "unclear" %}
+<form action="/admin/payments/resolve" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="payment_id" value="{{ p.id }}">
+<p><label for="password-{{ p.id }}">Your password</label> <input id="password-{{ p.id }}" name="password" type="password" autocomplete="current-password" required maxlength="200"{% if failed == p.id %} aria-invalid="true" aria-describedby="error-{{ p.id }}"{% endif %}>{% if failed == p.id %} <strong id="error-{{ p.id }}" role="alert">The password is wrong.</strong>{% endif %}</p>
+<p><button type="submit" name="paid" value="1">Money arrived</button> <button type="submit" name="paid" value="0">Not paid</button></p></form>
+{% endif %}</td></tr>
 {% else %}<tr><td colspan="7">None yet.</td></tr>{% endfor %}
 </tbody></table></div></section>
 {% endblock %}

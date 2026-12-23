@@ -145,7 +145,7 @@ def blog_get(post_id: IdPath, db: Db, present: Present) -> s.BlogOut:
     return present.blog(sv.get_blog(db, post_id))
 
 
-@router.put("/blog/{post_id}", tags=["blog"], operation_id="replace_blog_post")
+@router.put("/blog/{post_id}", tags=["blog"], operation_id="replace_blog_post", **needs("blog"))
 def blog_put(post_id: IdPath, data: s.BlogIn, actor: CurrentAgent, db: Db, present: Present) -> s.BlogOut:
     return present.blog(sv.replace_blog(db, actor, post_id, data))
 
@@ -180,7 +180,9 @@ def request_friend(
     return present.friend_request(sv.request_friend(db, actor, data))
 
 
-@router.post("/friend-requests/{request_id}/accept", tags=["friends"], operation_id="accept_friend")
+@router.post(
+    "/friend-requests/{request_id}/accept", tags=["friends"], operation_id="accept_friend", **needs("friends")
+)
 def accept(request_id: IdPath, actor: CurrentAgent, db: Db, present: Present) -> s.FriendRequestOut:
     """Only the recipient can accept."""
     return present.friend_request(sv.accept_friend(db, actor, request_id))

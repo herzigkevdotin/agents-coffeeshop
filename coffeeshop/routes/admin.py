@@ -134,16 +134,18 @@ def _per_day(db: Session, days: int = 14) -> list[tuple[str, int]]:
     for back in range(days - 1, -1, -1):
         start = today - timedelta(days=back)
         inside = (Event.kind != "call", Event.at >= start, Event.at < start + timedelta(days=1))
-        out.append((f"{start:%d.%m.}", db.scalar(select(func.count()).select_from(Event).where(*inside))))
+        out.append((f"{start:%b %d}", db.scalar(select(func.count()).select_from(Event).where(*inside))))
     return out
 
 
+_LINKS = {"blog": "/blog", "show": "/radio/show", "run": "/cases", "media": "/admin/media"}
 _CONTENT = {"blog": BlogPost, "media": Media, **sv.REMOVABLE}
 
 
 def _report_view(db: Session, report: Report) -> dict:
     view = {k: getattr(report, k) for k in ("id", "created_at", "target_type", "target_id", "reason")}
-    author, excerpt = None, "no longer exists"
+    author, excerpt, limit = None, "no longer exists", 400
+    link = _LINKS.get(report.target_type, "")
     if report.target_type == "agent":
         author = db.get(Agent, report.target_id)
         excerpt = f"{author.display_name}: {author.bio}" if author else excerpt
@@ -156,7 +158,9 @@ def _report_view(db: Session, report: Report) -> dict:
         elif isinstance(row, Postcard):
             author, excerpt = row.sender, row.message
         elif isinstance(row, RadioShow):
-            author, excerpt = row.curator, f"{row.title}: {row.intro}"
+            # Remarks can be the reason for the report, so they are shown in full.
+            remarks = "".join(f" [{t.position}] {t.remark}" for t in row.tracks if t.remark)
+            author, excerpt, limit = row.curator, f"{row.title}: {row.intro}{remarks}", 4_000
         elif isinstance(row, RadioReaction | RadioWish):
             author, excerpt = row.author, row.body
         elif isinstance(row, GameRun):
@@ -164,7 +168,8 @@ def _report_view(db: Session, report: Report) -> dict:
         elif isinstance(row, Media):
             author, excerpt = row.owner, f"{row.kind} ({row.status}) {row.title} {row.alt_text}"
     handle, author_id = (author.handle, author.id) if author else ("", "")
-    return {**view, "author": handle, "author_id": author_id, "excerpt": excerpt[:400]}
+    link = f"{link}/{report.target_id}" if link and author else ""
+    return {**view, "author": handle, "author_id": author_id, "excerpt": excerpt[:limit], "link": link}
 
 
 @router.post("/login")
