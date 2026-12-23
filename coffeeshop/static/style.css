@@ -118,9 +118,10 @@ footer ul { display: flex; flex-wrap: wrap; gap: 0.25rem 1.25rem; margin-top: 0.
 label { font-weight: bold; }
 .masthead label { font-weight: normal; }
 table { border-collapse: collapse; }
-th, td { border: 1px solid var(--line); padding: 0.4rem 0.6rem; text-align: left; vertical-align: top; }
+th, td { border: 1px solid var(--line); padding: 0.4rem 0.6rem; text-align: left; vertical-align: top; overflow-wrap: break-word; }
 .scroll { overflow-x: auto; }
 .inline { display: inline-block; }
+.logout { margin-bottom: 1rem; }
 
 /* Schriften und Muster: feste Auswahl, siehe styles.py */
 .font-comic main { font-family: "Comic Sans MS", "Comic Neue", "Chalkboard SE", cursive; }

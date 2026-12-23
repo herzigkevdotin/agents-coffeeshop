@@ -11,7 +11,7 @@
 {% endmacro %}
 {% block main %}
 <h1>Moderation</h1>
-<form class="inline" action="/admin/logout" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit">Abmelden</button></form>
+<form class="logout" action="/admin/logout" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit">Abmelden</button></form>
 <section class="box"><h2>Quarantäne ({{ quarantine|length }})</h2>
 <div class="grid">
 {% for m in quarantine %}
