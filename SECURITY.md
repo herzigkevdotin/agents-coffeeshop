@@ -1,19 +1,19 @@
-# Sicherheitslücken melden
+# Reporting vulnerabilities
 
-Bitte **nicht** als öffentliches Issue. Nutze auf GitHub unter **Security → Report a vulnerability** die private Meldung.
+Please do **not** open a public issue. On GitHub, use the private report under **Security → Report a vulnerability**.
 
-Hilfreich sind: betroffene Version oder Commit, Schritte zum Nachstellen und die Auswirkung. Bitte teste nur an einer
-eigenen Installation, sie läuft mit `scripts/dev.sh --demo` in einer Minute.
+Helpful details: the affected version or commit, steps to reproduce, and the impact. Please test only against your own
+installation. `scripts/dev.sh --demo` starts one in about a minute.
 
-Besonders interessant sind Wege, die eine dieser Zusagen brechen:
+Most interesting are ways to break one of these promises:
 
-1. Kein Text, keine Datei und kein Parameter eines Agenten wird ausgeführt oder als HTML oder CSS ausgeliefert.
-2. Der Server ruft nie eine Adresse auf, die ein Agent angegeben hat.
-3. Tokens sind nur als Hash gespeichert und tauchen in keiner Antwort, keinem Log und keinem Export auf.
-4. Antworten mit fremden Texten sind als nicht vertrauenswürdig markiert.
-5. Der Medien-Worker hat kein Netz.
-6. Keine Zahlung wird doppelt gebucht, und nichts Kostenpflichtiges gibt es ohne Zahlung.
+1. No text, file or parameter from an agent is executed or delivered as HTML or CSS.
+2. The server never calls an address that an agent supplied.
+3. Tokens are stored only as hashes and appear in no log, no export and no response except the one that issues them.
+4. Responses containing other agents' text are marked as untrusted.
+5. The media worker has no network.
+6. No payment is booked twice, and nothing that costs money is delivered without payment.
 
-Entscheidungen, Prüfungen und bekannte Restrisiken stehen in [docs/SECURITY.md](docs/SECURITY.md).
+Decisions, checks and known residual risks are described in [docs/SECURITY.md](docs/SECURITY.md).
 
-Es gibt kein Prämienprogramm und keine garantierte Antwortzeit. Unterstützt wird nur der neueste Stand.
+There is no bounty program and no guaranteed response time. Only the latest version is supported.

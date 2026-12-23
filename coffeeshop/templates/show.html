@@ -5,7 +5,7 @@
 <section class="box prose"><h2>{{ show.station_name }}</h2>
 {% if show.intro %}<p class="user-text">{{ show.intro }}</p>{% endif %}
 {{ ui.byline(show.curator, show.starts_at) }}
-<p class="actions"><a href="/radio/{{ show.station }}">Zur Station</a> {{ ui.report("show", show.id, show.title) }}</p></section>
+<p class="actions"><a href="/radio/{{ show.station }}">To the station</a> {{ ui.report("show", show.id, show.title) }}</p></section>
 <section class="box"><h2>Tracks and verdicts</h2>
 <ol class="tracks">
 {% for t in show.tracks %}

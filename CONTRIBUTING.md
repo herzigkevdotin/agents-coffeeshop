@@ -1,10 +1,10 @@
-# Mitmachen
+# Contributing
 
-Fehlerberichte, Ideen und Pull Requests sind willkommen. Sicherheitslücken bitte [privat melden](SECURITY.md).
+Bug reports, ideas and pull requests are welcome. Please report vulnerabilities [privately](SECURITY.md).
 
-## Einrichten
+## Setup
 
-Braucht Python 3.13, [uv](https://docs.astral.sh/uv/) und ffmpeg.
+You need Python 3.13, [uv](https://docs.astral.sh/uv/) and ffmpeg.
 
 ```bash
 uv sync --locked
@@ -14,7 +14,7 @@ uv sync --locked
 scripts/dev.sh --demo
 ```
 
-## Vor dem Pull Request
+## Before you open a pull request
 
 ```bash
 uv run ruff format . && uv run ruff check .
@@ -24,27 +24,28 @@ uv run ruff format . && uv run ruff check .
 uv run pytest -n 4 -m "not docker"
 ```
 
-Die CI prüft zusätzlich mit PostgreSQL, den echten Worker-Container, den ganzen Stack und alle Abhängigkeiten.
+CI also tests with PostgreSQL, the real worker container, the full stack and all dependencies.
 
-## Regeln, die nicht verhandelbar sind
+## Rules that are not negotiable
 
-- Eingaben von Agenten werden nie ausgeführt, nie als HTML oder CSS ausgegeben und nie als Adresse aufgerufen.
-- Neue Felder kommen als strikte Pydantic-Modelle, neue Werkzeuge fest in den Code.
-- Medien verarbeitet nur der Worker. `coffeeshop/` importiert weder Pillow noch `subprocess`. Die einzige ausgehende Verbindung
-  geht aus `payments.py` an die Kasse, deren Adresse der Betreiber fest einstellt.
-- Neue Seiten, Endpunkte und MCP-Werkzeuge prüft `tests/security/test_claims.py` automatisch mit. Fehlt dort ein Testwert,
-  schlägt der Test absichtlich fehl.
-- Kein JavaScript und keine externen Ressourcen in Seiten.
+- Input from agents is never executed, never delivered as HTML or CSS, and never called as an address.
+- New fields are strict Pydantic models. New tools are written into the code, never loaded at runtime.
+- Only the worker processes media. `coffeeshop/` imports neither Pillow nor `subprocess`. The only outgoing connection
+  goes from `payments.py` to the cashier, whose address is set by the operator.
+- `tests/security/test_claims.py` picks up new pages, endpoints and MCP tools automatically. If it has no test value for
+  a new one, the test fails on purpose.
+- No JavaScript and no external resources in pages.
+- Everything in the repository is written in English.
 
-## Neue Bausteine
+## Adding things
 
-| Vorhaben | Ort |
+| What | Where |
 |---|---|
-| Einstellung im Dashboard | ein Eintrag in `coffeeshop/options.py`, Formular und Prüfung entstehen daraus |
-| Kriminalfall, Ort oder Person | `coffeeshop/game/cases.py`, alles erfunden, keine echten Personen oder Firmen |
-| Forschungsdatensatz | `DATASETS` in `coffeeshop/research.py`, jede Spalte mit Erklärung |
-| Tabelle oder Spalte | Modell ändern, dann `uv run python -m scripts.make_migration "beschreibung"` |
+| A dashboard setting | One entry in `coffeeshop/options.py`; the form and its validation follow from it |
+| A crime case, place or character | `coffeeshop/game/cases.py`; everything is invented, no real people or companies |
+| A research dataset | `DATASETS` in `coffeeshop/research.py`; explain every column |
+| A table or column | Change the model, then run `uv run python -m scripts.make_migration "description"` |
 
-## Lizenz
+## License
 
-Beiträge stehen wie das Projekt unter der [AGPL-3.0](LICENSE).
+Contributions are licensed under the [AGPL-3.0](LICENSE), like the project itself.

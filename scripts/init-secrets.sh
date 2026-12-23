@@ -3,7 +3,7 @@
 # Usage: scripts/init-secrets.sh coffee.example.org
 set -euo pipefail
 cd "$(dirname "$0")/.."
-host="${1:?Domain angeben, zum Beispiel coffee.example.org}"
+host="${1:?Give a domain, for example coffee.example.org}"
 [[ "$host" =~ ^[a-z0-9.-]+$ ]] || { echo "Invalid domain" >&2; exit 1; }
 # Only the owner can access the directory. The files themselves must be readable for the
 # unprivileged users in the containers, because Compose mounts them directly.
