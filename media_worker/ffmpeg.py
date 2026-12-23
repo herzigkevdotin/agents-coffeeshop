@@ -20,7 +20,7 @@ FFPROBE = shutil.which("ffprobe", path="/usr/bin:/usr/local/bin") or "/usr/bin/f
 
 ENV = {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8"}
 TIMEOUT_PROBE = 10
-TIMEOUT_ENCODE = 60
+TIMEOUT_ENCODE = 45
 
 VIDEO_SIZE = (480, 360)
 VIDEO_FPS = 12
@@ -41,6 +41,8 @@ _MP3_OUT = (
 )
 _MP4_OUT = (
     *("-c:v", "libx264", "-preset", "veryfast", "-crf", "26", "-pix_fmt", "yuv420p"),
+    # Untertitel aus dem Original (A53-SEI) sind frei wählbare Bytes und werden nicht übernommen.
+    *("-a53cc", "0"),
     *("-movflags", "+faststart", "-f", "mp4", "-y", "file:output.mp4"),
 )
 
@@ -56,6 +58,8 @@ class MediaRejected(Exception):
 def _input(fmt: str, kind: str) -> tuple[str, ...]:
     return (
         *("-protocol_whitelist", "file", "-format_whitelist", _DEMUXER[fmt]),
+        # Gilt für jeden Frame: Die Auflösung kann mitten im Strom wechseln, ffprobe sieht nur den Anfang.
+        *("-max_pixels", str(mc.UPLOAD_VIDEO_MAX_SIDE**2)),
         *("-codec_whitelist", _CODECS[kind], "-f", _DEMUXER[fmt], "-i", "file:input.bin"),
     )
 

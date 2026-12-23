@@ -21,13 +21,15 @@ from .services import audit
 from .spool import Spool
 
 MAX_MEDIA_PER_AGENT = 200
+MAX_BYTES_PER_AGENT = 250 * mc.MIB
 
 
 class MediaJobs:
-    def __init__(self, sessions: sessionmaker[Session], spool: Spool, limiter: RateLimiter):
+    def __init__(self, sessions: sessionmaker[Session], spool: Spool, limiter: RateLimiter, max_total_bytes: int):
         self._sessions = sessions
         self._spool = spool
         self._limiter = limiter
+        self._max_total_bytes = max_total_bytes
 
     def _reserve(self, media: Media) -> None:
         """Legt den Datensatz an, wenn noch ein Auftragsplatz frei ist."""
@@ -41,6 +43,11 @@ class MediaJobs:
             total = select(func.count()).select_from(Media).where(Media.owner_id == media.owner_id)
             if db.scalar(total.where(Media.status != "removed")) >= MAX_MEDIA_PER_AGENT:
                 raise DomainError(409, "media_quota", "Media quota reached, delete something first")
+            stored = select(func.coalesce(func.sum(Media.size_bytes), 0))
+            if db.scalar(stored.where(Media.owner_id == media.owner_id)) >= MAX_BYTES_PER_AGENT:
+                raise DomainError(409, "media_quota", "Media quota reached, delete something first")
+            if db.scalar(stored) >= self._max_total_bytes:
+                raise DomainError(503, "storage_full", "Media storage is full", retry_after=3600)
             db.add(media)
             db.flush()
             audit(db, "agent", media.owner_id, f"media.{media.source}", "media", media.id, media.kind)

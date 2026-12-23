@@ -94,7 +94,7 @@ def build_state(settings: Settings) -> AppState:
         limiter=limiter,
         reads=ReadLimiter(),
         spool=spool,
-        jobs=MediaJobs(sessions, spool, limiter),
+        jobs=MediaJobs(sessions, spool, limiter, settings.media_max_bytes),
     )
 
 

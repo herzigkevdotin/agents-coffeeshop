@@ -26,7 +26,8 @@ from .models import AdminSession, Media, RateCounter
 from .services import audit
 from .spool import Spool, media_path, read_untrusted, remove_entry
 
-JOB_TIMEOUT = timedelta(minutes=10)
+# Länger als die volle Warteschlange im schlechtesten Fall braucht (20 Aufträge zu je 75 s).
+JOB_TIMEOUT = timedelta(minutes=30)
 
 
 class Collector:
@@ -42,14 +43,21 @@ class Collector:
         with self._sessions() as db:
             pending = list(db.scalars(select(Media).where(Media.status == "pending")))
         for media in pending:
-            result_dir = self._spool.outbox / media.id
-            if result_dir.is_dir() and not result_dir.is_symlink():
-                self._collect(media.id, media.kind, result_dir)
-                done += 1
-            elif media.created_at < utcnow() - JOB_TIMEOUT:
-                self._finish(media.id, reject="timeout")
-                self._spool.discard(media.id)
+            try:
+                done += self._visit(media)
+            except Exception as exc:  # ein kaputter Eintrag hält die anderen nicht auf
+                log("collector_error", media=media.id, error=type(exc).__name__)
         return done
+
+    def _visit(self, media: Media) -> int:
+        result_dir = self._spool.outbox / media.id
+        if result_dir.is_dir() and not result_dir.is_symlink():
+            self._collect(media.id, media.kind, result_dir)
+            return 1
+        if media.created_at < utcnow() - JOB_TIMEOUT:
+            self._finish(media.id, reject="timeout")
+            self._spool.discard(media.id)
+        return 0
 
     def _collect(self, media_id: str, kind: str, result_dir: Path) -> None:
         magic, _, _ = mc.OUTPUT[kind]
@@ -63,10 +71,15 @@ class Collector:
                     raise mc.ContractError("output format")
                 target = media_path(self._media_dir, media_id, kind)
                 partial = target.with_suffix(".part")
-                partial.write_bytes(data)
-                os.chmod(partial, 0o640)
-                os.replace(partial, target)
-                self._finish(media_id, result=result, data=data)
+                try:
+                    partial.write_bytes(data)
+                    os.chmod(partial, 0o640)
+                    os.replace(partial, target)
+                finally:
+                    partial.unlink(missing_ok=True)
+                if not self._finish(media_id, result=result, data=data):
+                    # Inzwischen entfernt: Ohne Datenbankeintrag fände die Datei niemand mehr.
+                    target.unlink(missing_ok=True)
         except (ValueError, OSError, RecursionError) as exc:
             log("collect_failed", media=media_id, error=type(exc).__name__)
             self._finish(media_id, reject="internal")
@@ -74,11 +87,11 @@ class Collector:
 
     def _finish(
         self, media_id: str, reject: str = "", result: dict | None = None, data: bytes | None = None
-    ) -> None:
+    ) -> bool:
         with self._sessions.begin() as db:
             media = db.get(Media, media_id, with_for_update={"of": Media})
             if media is None or media.status != "pending":
-                return
+                return False
             if result is None or data is None:
                 media.status, media.reject_code = "rejected", reject
             else:
@@ -88,6 +101,7 @@ class Collector:
                 media.duration_ms = result["duration_ms"]
                 media.size_bytes, media.sha256 = len(data), hashlib.sha256(data).hexdigest()
             audit(db, "system", "collector", f"media.{media.status}", "media", media.id, media.reject_code)
+        return True
 
     def housekeeping(self) -> None:
         now = utcnow()
@@ -104,11 +118,13 @@ class Collector:
 
     def _sweep_spool(self) -> None:
         """Entfernt verwaiste Aufträge, etwa nach einem abgebrochenen Upload."""
-        cutoff = time.time() - 2 * JOB_TIMEOUT.total_seconds()
+        now = time.time()
+        max_age = 2 * JOB_TIMEOUT.total_seconds()
         for root in (self._spool.inbox, self._spool.outbox):
             for entry in root.iterdir():
                 try:
-                    stale = entry.lstat().st_mtime < cutoff
+                    # Der Worker kann Zeitstempel fälschen, auch in die Zukunft.
+                    stale = not now - max_age < entry.lstat().st_mtime < now + 60
                 except FileNotFoundError:
                     continue
                 if stale:

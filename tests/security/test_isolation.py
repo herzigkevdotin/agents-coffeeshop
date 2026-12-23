@@ -41,6 +41,10 @@ def test_compose_worker_is_isolated():
     assert worker["mem_limit"] and worker["pids_limit"] and worker["cpus"]
     assert worker["volumes"] == ["spool_in:/data/spool/in:ro", "spool_out:/data/spool/out"]
     assert all("noexec" in mount for mount in worker["tmpfs"])
+    # Die einzige beschreibbare Ablage des Workers ist begrenzt und gehört ihm nicht.
+    options = COMPOSE["volumes"]["spool_out"]["driver_opts"]
+    assert options["type"] == "tmpfs"
+    assert {"size=256m", "uid=10003", "mode=2770"} <= set(options["o"].split(","))
 
 
 def test_compose_services_run_with_least_privilege():
@@ -118,7 +122,7 @@ def worker(spool, *command: str, network: str = "none", seccomp: bool = True, de
     args = ["docker", "run", "--rm", "--network", network, "--read-only", "--cap-drop", "ALL"]
     args += ["--security-opt", "no-new-privileges:true", "--ipc", service["ipc"]]
     args += ["--memory", service["mem_limit"], "--memory-swap", service["memswap_limit"]]
-    args += ["--pids-limit", str(service["pids_limit"])]
+    args += ["--init", "--pids-limit", str(service["pids_limit"])]
     if seccomp:
         args += ["--security-opt", f"seccomp={SECCOMP}"]
     for mount in service["tmpfs"]:
@@ -169,6 +173,27 @@ print(json.dumps({"uid": os.getuid(), "cap": status["CapEff"], "nnp": status["No
     assert facts["uid"] == 10002 and int(facts["cap"], 16) == 0
     assert facts["nnp"].strip() == "1" and facts["seccomp"].strip() == "2"
     assert facts["writable"] == [] and facts["scratch"] is True and facts["secrets"] is False
+
+
+@pytest.mark.docker
+def test_no_process_survives_its_job(spool):
+    """Ein Kind mit eigener Sitzung entkommt killpg, aber nicht dem Aufräumen im Container."""
+    code = """
+import os, subprocess, sys, time
+from media_worker.__main__ import _kill_leftovers, _protect_self
+_protect_self()
+hide = "import subprocess, sys; subprocess.Popen(['sleep', '60'], start_new_session=True)"
+child = subprocess.Popen([sys.executable, "-c", hide], start_new_session=True)
+child.wait()
+def alive():
+    found = []
+    for pid in filter(str.isdigit, os.listdir("/proc")):
+        try: found.append(open(f"/proc/{pid}/comm").read().strip())
+        except OSError: pass
+    return found.count("sleep")
+before = alive(); _kill_leftovers(child, True); time.sleep(0.5)
+print(before, alive(), os.stat("/proc/self/mem").st_uid)"""
+    assert worker(spool, "python", "-c", code).stdout.split() == ["1", "0", "0"]
 
 
 @pytest.mark.docker

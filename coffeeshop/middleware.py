@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 import time
 import traceback
 import uuid
+from collections import Counter
 
 from starlette.datastructures import MutableHeaders
+from starlette.exceptions import HTTPException
 from starlette.requests import Request
 from starlette.responses import JSONResponse, RedirectResponse, Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -17,7 +20,7 @@ import media_contract as mc
 
 from .config import Settings
 from .logs import log
-from .security import ReadLimiter
+from .security import ReadLimiter, ip_bucket
 from .state import client_ip
 
 CSP = "; ".join(
@@ -52,6 +55,10 @@ SECURITY_HEADERS = {
     "Cross-Origin-Resource-Policy": "same-origin",
 }
 JSON_BODY_MAX = 128 * 1024
+# So lange darf das Senden des Anfragekörpers dauern (normale Anfragen, Uploads).
+BODY_SECONDS, UPLOAD_SECONDS = 10, 60
+# Gleichzeitig offene Anfragen je Adresse und Uploads insgesamt.
+MAX_OPEN_PER_IP, MAX_OPEN_UPLOADS = 20, 20
 _UPLOAD_PATH = re.compile(r"/api/v1/media/uploads/(image|audio|video)\Z")
 
 
@@ -64,8 +71,15 @@ def problem(status: int, code: str, message: str, headers: dict[str, str] | None
     return JSONResponse({"code": code, "message": message, "fields": []}, status_code=status, headers=headers)
 
 
-class _BodyTooLarge(Exception):
-    pass
+# HTTPException, weil FastAPI jeden anderen Fehler beim Lesen des Körpers in ein allgemeines 400 umwandelt.
+class _BodyTooLarge(HTTPException):
+    def __init__(self) -> None:
+        super().__init__(413, "Request body too large")
+
+
+class _BodyTooSlow(HTTPException):
+    def __init__(self) -> None:
+        super().__init__(408, "Request body took too long", {"Connection": "close"})
 
 
 class GatewayMiddleware:
@@ -75,6 +89,7 @@ class GatewayMiddleware:
         self.app = app
         self.settings = settings
         self.reads = reads
+        self.open: Counter[str] = Counter()
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -101,20 +116,32 @@ class GatewayMiddleware:
             await send(message)
 
         received = 0
+        body_done = False
         limit = body_limit(scope["path"])
+        is_upload = limit != JSON_BODY_MAX
+        deadline = asyncio.get_running_loop().time() + (UPLOAD_SECONDS if is_upload else BODY_SECONDS)
 
         async def receive_limited() -> Message:
-            nonlocal received
-            message = await receive()
+            nonlocal received, body_done
+            if body_done:
+                return await receive()  # wartet auf das Ende der Verbindung
+            try:
+                async with asyncio.timeout_at(deadline):
+                    message = await receive()
+            except TimeoutError:
+                raise _BodyTooSlow from None
             if message["type"] == "http.request":
+                body_done = not message.get("more_body", False)
                 received += len(message.get("body", b""))
                 if received > limit:
                     raise _BodyTooLarge
             return message
 
         request = Request(scope)
+        slots = [ip_bucket(client_ip(request))] + (["uploads"] if is_upload else [])
+        self.open.update(slots)
         try:
-            early = self._reject(request, limit)
+            early = self._reject(request, limit) or self._busy(request, slots)
             if early is not None:
                 await early(scope, receive, send_secured)
             else:
@@ -122,11 +149,21 @@ class GatewayMiddleware:
         except _BodyTooLarge:
             if not response_started:
                 await problem(413, "too_large", "Request body too large")(scope, receive, send_secured)
+        except _BodyTooSlow:
+            if not response_started:
+                headers = {"Connection": "close"}
+                await problem(408, "body_timeout", "Request body took too long", headers)(
+                    scope, receive, send_secured
+                )
         except Exception as exc:
             _log_exception(exc, request_id)
             if not response_started:
                 await problem(500, "internal_error", "Internal error")(scope, receive, send_secured)
         finally:
+            self.open.subtract(slots)
+            for slot in slots:
+                if self.open[slot] <= 0:
+                    del self.open[slot]
             route = scope.get("route")
             log(
                 "request",
@@ -136,6 +173,15 @@ class GatewayMiddleware:
                 status=status,
                 ms=int((time.monotonic() - started) * 1000),
             )
+
+    def _busy(self, request: Request, slots: list[str]) -> Response | None:
+        if request.url.path == "/healthz":
+            return None
+        if self.open[slots[0]] > MAX_OPEN_PER_IP:
+            return problem(429, "too_many_connections", "Too many open requests", {"Retry-After": "5"})
+        if len(slots) > 1 and self.open["uploads"] > MAX_OPEN_UPLOADS:
+            return problem(503, "busy", "Too many uploads right now", {"Retry-After": "15"})
+        return None
 
     def _reject(self, request: Request, limit: int) -> Response | None:
         path = request.url.path

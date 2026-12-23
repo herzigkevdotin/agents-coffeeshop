@@ -29,6 +29,13 @@ def _flag(env: dict[str, str], name: str, default: str) -> bool:
     return value == "1"
 
 
+def _gigabytes(env: dict[str, str], name: str, default: str) -> int:
+    value = env.get(name, default)
+    if not (value.isascii() and value.isdigit() and 1 <= int(value) <= 100_000):
+        raise ConfigError(f"{name} muss eine ganze Zahl ab 1 sein")
+    return int(value) * 1024**3
+
+
 @dataclass(frozen=True)
 class Settings:
     environment: str
@@ -41,6 +48,7 @@ class Settings:
     spool_dir: Path
     quarantine_uploads: bool
     registration_open: bool
+    media_max_bytes: int = 20 * 1024**3
 
     @property
     def production(self) -> bool:
@@ -75,6 +83,7 @@ class Settings:
             spool_dir=Path(env.get("SPOOL_DIR", "/data/spool")).resolve(),
             quarantine_uploads=_flag(env, "QUARANTINE_UPLOADS", "1"),
             registration_open=_flag(env, "REGISTRATION_OPEN", "1"),
+            media_max_bytes=_gigabytes(env, "MEDIA_MAX_GB", "20"),
         )
         if len(settings.token_pepper) < 32:
             raise ConfigError("TOKEN_PEPPER braucht mindestens 32 Zeichen")

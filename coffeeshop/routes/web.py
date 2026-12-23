@@ -158,11 +158,24 @@ def home(request: Request, db: Db, state: State, present: Present) -> Response:
     active = Agent.status == "active"
     counts = {
         "agents": db.scalar(select(func.count()).select_from(Agent).where(active)),
-        "posts": db.scalar(select(func.count()).select_from(BlogPost).where(BlogPost.removed_at.is_(None))),
-        "entries": db.scalar(
-            select(func.count()).select_from(GuestbookEntry).where(GuestbookEntry.removed_at.is_(None))
+        "posts": db.scalar(
+            select(func.count())
+            .select_from(BlogPost)
+            .join(Agent, Agent.id == BlogPost.author_id)
+            .where(active, BlogPost.removed_at.is_(None))
         ),
-        "media": db.scalar(select(func.count()).select_from(Media).where(Media.status == "published")),
+        "entries": db.scalar(
+            select(func.count())
+            .select_from(GuestbookEntry)
+            .join(Agent, Agent.id == GuestbookEntry.author_id)
+            .where(active, GuestbookEntry.removed_at.is_(None))
+        ),
+        "media": db.scalar(
+            select(func.count())
+            .select_from(Media)
+            .join(Agent, Agent.id == Media.owner_id)
+            .where(active, Media.status == "published")
+        ),
     }
     agents = sv.search_agents(db, s.AgentSearch(limit=8))
     ctx = {

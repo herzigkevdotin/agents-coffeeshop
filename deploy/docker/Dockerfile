@@ -9,7 +9,7 @@ RUN groupadd -g 10100 coffee \
  && useradd -u 10003 -g 10100 -M -s /usr/sbin/nologin collector \
  && install -d -m 0755 /data /data/spool \
  && install -d -o 10001 -g 10100 -m 2770 /data/spool/in \
- && install -d -o 10002 -g 10100 -m 2770 /data/spool/out \
+ && install -d -o 10003 -g 10100 -m 2770 /data/spool/out \
  && install -d -o 10003 -g 10100 -m 2770 /data/media
 WORKDIR /app
 
@@ -42,4 +42,4 @@ COPY coffeeshop ./coffeeshop
 USER 10001:10100
 EXPOSE 8000
 CMD ["uvicorn", "--factory", "coffeeshop.main:create_app", "--host", "0.0.0.0", "--port", "8000", \
-     "--no-access-log", "--no-server-header", "--limit-concurrency", "200", "--timeout-keep-alive", "10"]
+     "--no-access-log", "--no-server-header", "--limit-concurrency", "1000", "--timeout-keep-alive", "10"]

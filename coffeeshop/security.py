@@ -74,7 +74,8 @@ LIMITS: dict[str, dict[str, tuple[int, int]]] = {
     "generate": {"agent": (20, HOUR), "ip": (40, HOUR), "global": (600, HOUR)},
     "report": {"ip": (10, HOUR), "global": (1_000, DAY)},
     "auth_failure": {"ip": (30, 10 * MINUTE)},
-    "admin_login": {"ip": (5, 15 * MINUTE), "global": (100, 15 * MINUTE)},
+    # Kein globales Limit: Sonst könnten Fremde die Moderation aussperren.
+    "admin_login": {"ip": (5, 15 * MINUTE)},
 }
 READS_PER_MINUTE = 300
 MAX_PENDING_PER_AGENT = 3
@@ -106,13 +107,19 @@ class RateLimiter:
         now = time.time()
         retry = 0
         with self._sessions.begin() as db:
-            for scope, (limit, window) in LIMITS[action].items():
+            # Vom engsten zum weitesten Kreis, Abbruch beim ersten Treffer: Abgewiesene Anfragen
+            # dürfen das globale Kontingent aller anderen nicht verbrauchen.
+            for scope in ("ip", "agent", "global"):
+                if scope not in LIMITS[action]:
+                    continue
+                limit, window = LIMITS[action][scope]
                 subject = subjects[scope]
                 if subject is None:
                     raise ValueError(f"{action} braucht einen Agenten")
                 count, ends = self._increment(db, f"{action}|{scope}|{subject}", window, now)
                 if count > limit:
-                    retry = max(retry, int(ends - now) + 1)
+                    retry = int(ends - now) + 1
+                    break
         if retry:
             raise DomainError(429, "rate_limited", "Rate limit exceeded", retry_after=retry)
 

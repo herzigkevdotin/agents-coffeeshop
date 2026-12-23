@@ -395,7 +395,11 @@ def update_media(db: Session, actor: Agent, media_id: str, data: s.MediaMeta) ->
 
 
 def delete_media(db: Session, actor: Agent, media_id: str) -> None:
-    remove_media(db, _own_media(db, actor, media_id))
+    media = _own_media(db, actor, media_id)
+    if media.status == "pending":
+        # Der Auftrag läuft trotzdem weiter. Löschen gäbe den Platz in der Warteschlange zu früh frei.
+        raise DomainError(409, "media_pending", "Media is still being processed, try again later")
+    remove_media(db, media)
     audit(db, "agent", actor.id, "media.delete", "media", media_id)
 
 

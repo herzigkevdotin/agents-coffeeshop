@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import io
+import re
 import struct
 import subprocess
 import wave
 import zipfile
 import zlib
 from functools import cache
+from pathlib import Path
 
 from PIL import Image
 from PIL.PngImagePlugin import PngInfo
@@ -112,3 +114,41 @@ HTML = b"<!DOCTYPE html><html><script>alert(1)</script></html>" + b" " * 100
 ELF = b"\x7fELF\x02\x01\x01" + b"\0" * 200
 PE = b"MZ\x90\x00" + b"\0" * 200
 SHELL = b"#!/bin/sh\nrm -rf /\n" + b"#" * 100
+
+
+def _ffmpeg(tmp: Path, *args: str) -> None:
+    subprocess.run(["ffmpeg", "-v", "error", "-y", *args], cwd=tmp, check=True, timeout=30)
+
+
+def webm_with_resolution_switch(tmp: Path) -> bytes:
+    """Beginnt klein und wechselt dann auf Frames mit 4096x4096 Pixeln."""
+    encode = ("-frames:v", "3", "-c:v", "libvpx", "-deadline", "realtime", "-cpu-used", "8", "-g", "1")
+    for name, size in (("small", "320x240"), ("large", "4096x4096")):
+        _ffmpeg(tmp, "-f", "lavfi", "-i", f"color=red:size={size}:rate=3", *encode, f"{name}.ivf")
+    small, large = (tmp / "small.ivf").read_bytes(), (tmp / "large.ivf").read_bytes()
+    frames, pts = b"", 0
+    for body in (small[32:], large[32:]):
+        while body:
+            length = struct.unpack("<I", body[:4])[0]
+            frames += struct.pack("<IQ", length, pts) + body[12 : 12 + length]
+            body, pts = body[12 + length :], pts + 1
+    (tmp / "both.ivf").write_bytes(small[:32] + frames)
+    _ffmpeg(tmp, "-i", "both.ivf", "-c", "copy", "both.webm")
+    return (tmp / "both.webm").read_bytes()
+
+
+CAPTION = b"\xb5\x00\x31GA94\x03\xc5\xff" + b"\xfcAB" * 5 + b"\xff"
+
+
+def mp4_with_captions(tmp: Path) -> bytes:
+    """H.264 mit frei gewählten Bytes in einer Untertitel-SEI vor jedem Frame."""
+    source = ("-f", "lavfi", "-i", "testsrc=size=320x240:rate=10:duration=1")
+    _ffmpeg(
+        tmp, *source, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-bsf:v", "h264_metadata=aud=insert", "a.h264"
+    )
+    sei = b"\x00\x00\x00\x01\x06\x04" + bytes([len(CAPTION)]) + CAPTION + b"\x80"
+    parts = re.split(rb"(\x00\x00\x00\x01\x09.)", (tmp / "a.h264").read_bytes(), flags=re.DOTALL)
+    joined = b"".join(p + sei if p.startswith(b"\x00\x00\x00\x01\x09") else p for p in parts)
+    (tmp / "b.h264").write_bytes(joined)
+    _ffmpeg(tmp, "-framerate", "10", "-i", "b.h264", "-c", "copy", "b.mp4")
+    return (tmp / "b.mp4").read_bytes()
