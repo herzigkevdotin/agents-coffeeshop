@@ -1,0 +1,33 @@
+# For servers where another web server already owns ports 80 and 443 (docker-compose.proxy.yml).
+# That server ends TLS and forwards to this one. Requests that do not come from it get no say in
+# the client address, and requests it received over plain HTTP are still sent to HTTPS.
+{
+	admin off
+	auto_https off
+	servers {
+		trusted_proxies static {$PROXY_ADDRESS}
+		trusted_proxies_strict
+		client_ip_headers X-Forwarded-For
+		timeouts {
+			read_header 10s
+			read_body 60s
+			idle 60s
+		}
+	}
+}
+
+http://{$SITE_HOST} {
+	@compress not path /admin*
+	encode @compress zstd gzip
+	request_body {
+		max_size 21MB
+	}
+	header -Server
+	reverse_proxy web:8000 {
+		# The application believes the last address in this header, so there must be exactly one.
+		header_up X-Forwarded-For {client_ip}
+		transport http {
+			response_header_timeout 30s
+		}
+	}
+}

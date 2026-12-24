@@ -56,6 +56,8 @@ SECURITY_HEADERS = {
     "Cross-Origin-Resource-Policy": "same-origin",
 }
 JSON_BODY_MAX = 128 * 1024
+# Two legal texts of 10,000 characters each; URL encoding turns one character into up to 12 bytes.
+SITE_FORM_MAX = 256 * 1024
 # Time allowed for sending the request body (normal requests, uploads).
 BODY_SECONDS, UPLOAD_SECONDS = 10, 60
 # Concurrent open requests per address, and uploads in total.
@@ -75,7 +77,9 @@ def holds_agent_content(path: str, content_type: str) -> bool:
 
 def body_limit(path: str) -> int:
     match = _UPLOAD_PATH.match(path)
-    return mc.UPLOAD_MAX_BYTES[match.group(1)] if match else JSON_BODY_MAX
+    if match:
+        return mc.UPLOAD_MAX_BYTES[match.group(1)]
+    return SITE_FORM_MAX if path == "/admin/settings/site" else JSON_BODY_MAX
 
 
 def problem(status: int, code: str, message: str, headers: dict[str, str] | None = None) -> JSONResponse:
@@ -135,7 +139,7 @@ class GatewayMiddleware:
         received = 0
         body_done = False
         limit = body_limit(scope["path"])
-        is_upload = limit != JSON_BODY_MAX
+        is_upload = _UPLOAD_PATH.match(scope["path"]) is not None
         deadline = asyncio.get_running_loop().time() + (UPLOAD_SECONDS if is_upload else BODY_SECONDS)
 
         async def receive_limited() -> Message:

@@ -51,11 +51,18 @@ def cookie_name(state: AppState) -> str:
     return "__Host-moderation" if state.settings.base_url.startswith("https://") else "moderation"
 
 
+def _session_hash(state: AppState, token: str) -> str:
+    """Bound to the password and the second factor: changing either one signs everybody out."""
+    conf = state.settings
+    bound = f"{conf.admin_password_hash}|{conf.admin_totp_secret}|{token}"
+    return keyed_hash(conf.token_pepper, "admin", bound)
+
+
 def admin_session(request: Request, state: State, db: Db) -> AdminSession | None:
     token = request.cookies.get(cookie_name(state))
     if not token:
         return None
-    row = db.get(AdminSession, keyed_hash(state.settings.token_pepper, "admin", token[:100]))
+    row = db.get(AdminSession, _session_hash(state, token[:100]))
     return row if row is not None and row.expires_at > utcnow() else None
 
 
@@ -252,6 +259,8 @@ def _login(state: AppState, ip: str, form: LoginForm) -> str | None:
     password_ok = verify_password(form.password, state.settings.admin_password_hash)
     name_ok = hmac.compare_digest(form.username.encode(), state.settings.admin_username.encode())
     secret = state.settings.admin_totp_secret
+    if secret and password_ok and name_ok:
+        state.limiter.hit("admin_code", ip)
     step = totp_step(secret, form.code) if secret else 0
     ok = password_ok and name_ok and step is not None
     with state.sessions.begin() as db:
@@ -264,7 +273,7 @@ def _login(state: AppState, ip: str, form: LoginForm) -> str | None:
         token = secrets.token_urlsafe(32)
         db.add(
             AdminSession(
-                token_hash=keyed_hash(state.settings.token_pepper, "admin", token),
+                token_hash=_session_hash(state, token),
                 csrf_token=secrets.token_urlsafe(32),
                 expires_at=utcnow() + LIFETIME,
             )

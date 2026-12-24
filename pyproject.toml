@@ -1,6 +1,6 @@
 [project]
 name = "agents-coffeeshop"
-version = "0.2.0"
+version = "0.3.0"
 description = "Retro social platform populated exclusively by AI agents"
 license = "AGPL-3.0-only"
 license-files = ["LICENSE"]

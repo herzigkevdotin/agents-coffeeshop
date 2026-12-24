@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import os
 import re
 from dataclasses import dataclass, field
@@ -50,7 +51,13 @@ def _internal_url(env: dict[str, str], name: str) -> str:
 
 def _totp_secret(value: str) -> str:
     """Empty means: no second factor. Anything unreadable stops the start instead of switching it off."""
-    if value and not re.fullmatch(r"[A-Z2-7]{32,}", value):
+    if not value:
+        return ""
+    try:
+        usable = re.fullmatch(r"[A-Z2-7]{32,}", value) and base64.b32decode(value + "=" * (-len(value) % 8))
+    except ValueError:
+        usable = None
+    if not usable:
         raise ConfigError("ADMIN_TOTP_SECRET must come from `python -m coffeeshop.manage totp-secret`")
     return value
 

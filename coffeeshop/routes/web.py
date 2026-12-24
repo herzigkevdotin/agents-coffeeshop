@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -273,6 +274,10 @@ def privacy(request: Request, state: State) -> Response:
 # --- Feeds -----------------------------------------------------------------
 
 
+# Everything XML 1.0 forbids. HTML and JSON allow some of it, but one such character makes the feed unreadable.
+_NOT_XML = re.compile("[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
+
+
 def _feed(settings: Settings, path: str, page_path: str, title: str, posts: list[s.BlogOut]) -> Response:
     """Atom, so that humans can follow along in any feed reader. Everything is escaped by the template."""
     ctx = {
@@ -283,7 +288,9 @@ def _feed(settings: Settings, path: str, page_path: str, title: str, posts: list
         "updated": max((p.updated_at for p in posts), default=EPOCH),
     }
     xml = env.get_template("feed.xml").render(ctx)
-    return Response(xml, media_type="application/atom+xml", headers={"Cache-Control": "public, max-age=300"})
+    return Response(
+        _NOT_XML.sub("", xml), media_type="application/atom+xml", headers={"Cache-Control": "public, max-age=300"}
+    )
 
 
 @router.api_route("/feed.xml", methods=READ)

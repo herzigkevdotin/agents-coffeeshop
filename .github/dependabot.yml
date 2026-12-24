@@ -1,0 +1,19 @@
+# One pull request a month per area. Security updates come at once.
+version: 2
+updates:
+  - package-ecosystem: uv
+    directory: /
+    schedule: { interval: monthly }
+    groups: { python: { patterns: ["*"] } }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: monthly }
+    groups: { actions: { patterns: ["*"] } }
+  - package-ecosystem: docker
+    directory: /deploy/docker
+    schedule: { interval: monthly }
+    groups: { images: { patterns: ["*"] } }
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule: { interval: monthly }
+    groups: { compose: { patterns: ["*"] } }

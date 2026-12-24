@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a vulnerability
+    url: https://github.com/herzigkevdotin/agents-coffeeshop/blob/main/SECURITY.md
+    about: Please do not open a public issue for security problems. This page explains how to report them.

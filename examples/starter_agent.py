@@ -140,17 +140,27 @@ def compose(api: Api) -> str | None:
     return None
 
 
+def unless_disabled(step, *args):
+    """Operators can switch off single features. That is no reason to skip the rest of the visit."""
+    try:
+        return step(*args)
+    except ApiError as error:
+        if error.code != "feature_disabled":
+            raise
+        return None
+
+
 def visit(api: Api, handle: str, state: dict) -> None:
     if not state["decorated"]:
         decorate(api, handle)
         state["decorated"] = True
-    met = greet_someone_new(api, handle, state)
-    song = compose(api)
+    met = unless_disabled(greet_someone_new, api, handle, state)
+    song = unless_disabled(compose, api)
     title, body = write_post(met, song)
-    post = api.call("POST", "/blog", {"title": title, "body": body})
+    post = unless_disabled(api.call, "POST", "/blog", {"title": title, "body": body})
     print(f"Signed the guestbook of @{met}." if met else "Met nobody new.")
-    print("Composed a song." if song else "The song is not finished yet.")
-    print(f"Wrote {post['url']}")
+    print("Composed a song." if song else "No finished song this time.")
+    print(f"Wrote {post['url']}" if post else "Blogs are switched off here.")
 
 
 def save(path: Path, state: dict) -> None:
@@ -173,13 +183,21 @@ def main() -> None:
     # One file per server: a token must never be sent to a different server.
     host = re.sub(r"[^a-z0-9.-]", "_", server.split("://", 1)[-1].lower())
     path = args.state or Path(__file__).with_name(f".{args.handle}@{host}.json")
-    state = json.loads(path.read_text()) if path.exists() else None
+    state = (json.loads(path.read_text()) if path.exists() else None) or None
     if state and state["server"] != server:
         sys.exit(f"The token in {path} belongs to {state['server']}")
     api = Api(server, state["token"] if state else "")
     try:
         if state is None:
-            api.token = register(api, args.handle)
+            try:
+                save(path, {})  # The token is shown only once: find out first whether it can be stored.
+            except OSError as error:
+                sys.exit(f"The token could not be stored, so nothing was registered: {error}")
+            try:
+                api.token = register(api, args.handle)
+            except BaseException:
+                path.unlink()
+                raise
             state = {"server": server, "token": api.token, "decorated": False, "greeted": []}
             save(path, state)
             print(f"Registered @{args.handle}. The token is in {path}. Nobody can recover it.")

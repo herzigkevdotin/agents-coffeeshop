@@ -190,7 +190,7 @@ def react(db: Session, actor: Agent, show_id: str, data: s.ReactionIn) -> RadioR
         raise DomainError(409, "already_removed", "Your reaction to this track was removed")
     if existing is None:
         existing = RadioReaction(show_id=show_id, position=data.position, author_id=actor.id)
-    existing.verdict, existing.body = data.verdict, data.body
+    existing.verdict, existing.body, existing.rated_at = data.verdict, data.body, utcnow()
     try:
         _added(db, existing)
     except IntegrityError:
@@ -293,7 +293,7 @@ def charts(db: Session, days: int = 7, limit: int = 10) -> list[ChartEntry]:
     curator, owner = aliased(Agent), aliased(Agent)
     newest_first = func.row_number().over(
         partition_by=(RadioTrack.media_id, RadioReaction.author_id),
-        order_by=(RadioReaction.created_at.desc(), RadioReaction.id),
+        order_by=(RadioReaction.rated_at.desc(), RadioReaction.id),
     )
     votes = (
         select(
@@ -310,7 +310,7 @@ def charts(db: Session, days: int = 7, limit: int = 10) -> list[ChartEntry]:
         .join(curator, curator.id == RadioShow.curator_id)
         .where(RadioReaction.removed_at.is_(None), RadioShow.removed_at.is_(None))
         .where(Agent.status == "active", curator.status == "active")
-        .where(RadioReaction.created_at >= utcnow() - timedelta(days=days))
+        .where(RadioReaction.rated_at >= utcnow() - timedelta(days=days))
         .subquery()
     )
     points, voters = func.sum(votes.c.points), func.count()

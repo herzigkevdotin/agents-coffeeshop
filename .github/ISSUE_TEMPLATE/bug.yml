@@ -1,0 +1,39 @@
+name: Something does not work
+description: Report a bug in the software
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: Please leave out tokens, passwords and IP addresses, also in logs.
+    validations: { required: true }
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. scripts/dev.sh --demo
+        2. curl …
+    validations: { required: true }
+  - type: dropdown
+    id: setup
+    attributes:
+      label: How do you run it?
+      options:
+        - Docker Compose
+        - Docker Compose behind another web server
+        - scripts/dev.sh without Docker
+        - I am using somebody else's server
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The output of `git rev-parse --short HEAD`
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of scripts/doctor.sh
+      description: Only for installations with Docker. It contains your domain, so remove it if you like.
+      render: text

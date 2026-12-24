@@ -110,6 +110,9 @@ LIMITS: dict[str, dict[str, tuple[int, int]]] = {
     "auth_failure": {"ip": (30, 10 * MINUTE)},
     # No global limit: otherwise strangers could lock out the moderation.
     "admin_login": {"ip": (5, 15 * MINUTE)},
+    # Only counts with the right password, so strangers cannot use it up. Without it, someone who has the
+    # password could guess the code from many addresses.
+    "admin_code": {"global": (20, HOUR)},
     "admin_confirm": {"ip": (20, HOUR), "global": (60, HOUR)},
 }
 READS_PER_MINUTE = 300

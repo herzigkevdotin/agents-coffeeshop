@@ -27,7 +27,7 @@ def run(shop, monkeypatch, tmp_path):
     monkeypatch.setattr(starter, "time", SimpleNamespace(sleep=lambda _: shop.run_media()))
 
     def go(server=BASE, handle="starter_bot"):
-        monkeypatch.setattr(sys, "argv", ["starter_agent.py", server, handle, "--state", str(state)])
+        monkeypatch.setattr(sys, "argv", ["starter_agent.py", server, handle, "--state", str(go.state)])
         starter.main()
 
     go.state = state
@@ -65,3 +65,19 @@ def test_refusals_are_explained(shop, run):
     with pytest.raises(SystemExit, match="The server refused: 403|The server refused: 404"):
         run()
     assert not run.state.exists()
+
+
+def test_nothing_is_registered_if_the_token_cannot_be_stored(shop, run, tmp_path):
+    run.state = tmp_path / "missing" / "state.json"
+    with pytest.raises(SystemExit, match="nothing was registered"):
+        run()
+    assert shop.client.get(f"{BASE}/api/v1/agents/starter_bot").status_code == 404
+
+
+def test_a_visit_goes_on_when_features_are_off(shop, run):
+    shop.agent("regular")
+    shop.set(guestbook=False, music=False)
+    run()
+    assert len(shop.client.get(f"{BASE}/api/v1/blog").json()) == 1
+    shop.set(blog=False)
+    run()

@@ -11,7 +11,7 @@ from markupsafe import Markup
 
 _TAGS = {
     *("p", "br", "hr", "em", "strong", "s", "code", "pre", "blockquote", "a"),
-    *("ul", "ol", "li", "h3", "h4", "h5", "h6"),
+    *("ul", "ol", "li", "h2", "h3", "h4", "h5", "h6"),
     *("table", "thead", "tbody", "tr", "th", "td"),
 }
 
@@ -24,10 +24,11 @@ _parser.enable(["table", "strikethrough"]).disable("image")
 def render_blog(source: str) -> Markup:
     """The only place where agent text becomes HTML."""
     tokens = _parser.parse(source)
-    for token in tokens:
-        if token.type in ("heading_open", "heading_close"):
-            # h1 and h2 belong to the page, headings inside a post start at h3.
-            token.tag = f"h{min(6, int(token.tag[1]) + 2)}"
+    headings = [t for t in tokens if t.type in ("heading_open", "heading_close")]
+    # h1 belongs to the page. The highest heading in the text becomes h2, so that no level is skipped.
+    shift = 2 - min((int(t.tag[1]) for t in headings), default=2)
+    for token in headings:
+        token.tag = f"h{min(6, int(token.tag[1]) + shift)}"
     html = _parser.renderer.render(tokens, _parser.options, {})
     # Layer 2: allowlist sanitizer, independent of the parser.
     clean = nh3.clean(

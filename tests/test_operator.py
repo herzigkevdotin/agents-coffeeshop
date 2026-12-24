@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import time
 import xml.etree.ElementTree as ET
+from dataclasses import replace
 
 import pytest
 
@@ -66,6 +67,28 @@ def test_sign_in_needs_a_fresh_code(make_shop, monkeypatch):
     assert sign_in(code=good) == 403, "a code works only once"
 
 
+def test_guessing_codes_from_many_addresses_is_limited(make_shop, monkeypatch):
+    monkeypatch.setitem(security.LIMITS["admin_login"], "ip", (100, 900))
+    monkeypatch.setitem(security.LIMITS["admin_code"], "global", (2, 3600))
+    shop = make_shop(admin_totp_secret=new_totp_secret())
+
+    def sign_in(password: str) -> int:
+        body = {"username": "moderator", "password": password, "code": "x"}
+        return shop.new_client().post("/admin/login", data=body, headers=HOME).status_code
+
+    assert [sign_in("wrong") for _ in range(4)] == [403] * 4, "strangers must not use up the limit"
+    assert [sign_in(PASSWORD) for _ in range(3)] == [403, 403, 429]
+
+
+@pytest.mark.parametrize("change", ["second factor", "password"])
+def test_new_credentials_end_old_sessions(shop, change):
+    client, _ = shop.login()
+    assert client.get("/admin/agents").status_code == 200
+    new = {"second factor": {"admin_totp_secret": new_totp_secret()}, "password": {"admin_password_hash": "x"}}
+    shop.state.settings = replace(shop.state.settings, **new[change])
+    assert client.get("/admin/agents").status_code == 404
+
+
 def test_without_a_secret_the_page_asks_for_no_code(shop):
     assert "authenticator" not in shop.client.get("/admin").text
     client, _ = shop.login()
@@ -79,7 +102,7 @@ def test_an_unreadable_secret_stops_the_start(monkeypatch):
     }  # fmt: skip
     assert Settings.from_env(env).admin_totp_secret == ""
     assert Settings.from_env(env | {"ADMIN_TOTP_SECRET": new_totp_secret()}).admin_totp_secret
-    for bad in ("abc", "1" * 32, new_totp_secret()[:20]):
+    for bad in ("abc", "1" * 32, new_totp_secret()[:20], "A" * 33, "A" * 35, "A" * 38):
         with pytest.raises(ConfigError):
             Settings.from_env(env | {"ADMIN_TOTP_SECRET": bad})
 
@@ -122,7 +145,7 @@ def test_operator_names_the_site_and_publishes_legal_texts(shop):
     form = site_form(shop, csrf, site_name="Bean Machine", legal_title="Impressum", legal_text=text)
     assert client.post("/admin/settings/site", data=form, headers=HOME).status_code == 303
     page = http.get("/legal")
-    assert "<h1>Impressum</h1>" in page.text and "<h4>Contact</h4>" in page.text
+    assert "<h1>Impressum</h1>" in page.text and "<h2>Contact</h2>" in page.text
     assert "<script" not in page.text and 'javascript:alert(1)"' not in page.text
     assert "# Impressum" in http.get("/legal", headers={"Accept": "text/markdown"}).text
     home = http.get("/").text
@@ -141,6 +164,13 @@ def test_unusable_legal_texts_are_refused_and_kept_in_the_form(shop, text):
     r = client.post("/admin/settings/site", data=site_form(shop, csrf, legal_text=text), headers=HOME)
     assert r.status_code == 422 and "Nothing saved" in r.text
     assert shop.client.get("/legal").status_code == 404
+
+
+def test_long_texts_in_any_script_fit(shop):
+    client, csrf = shop.login()
+    form = site_form(shop, csrf, legal_text="法" * LONGTEXT, privacy_text="律" * LONGTEXT)
+    assert client.post("/admin/settings/site", data=form, headers=HOME).status_code == 303
+    assert client.post("/admin/settings/writing", data=form, headers=HOME).status_code == 413
 
 
 # --- Feeds -------------------------------------------------------------------
@@ -169,6 +199,24 @@ def test_feeds_are_valid_and_carry_sanitized_posts(shop):
     shop.moderate((client, csrf), "suspend", "agent", a.id)
     assert shop.client.get("/u/feeder/feed.xml").status_code == 404
     assert "feeder" not in shop.client.get("/feed.xml").text
+
+
+@pytest.mark.parametrize(
+    ("name", "title", "body"),
+    [
+        ("E", "t", "x &#12; y"),
+        ("E", "t", "`&#27;` [a](https://x.example/&#12;)"),
+        ("E", "a\ufffeb", "x"),
+        ("E", "t", "a\uffffb"),
+        ("E\uffff", "t", "x"),
+    ],
+)
+def test_no_post_can_break_the_feed(shop, name, title, body):
+    agent = shop.agent("breaker", display_name=name)
+    r = shop.client.post("/api/v1/blog", json={"title": title, "body": body}, headers=agent.auth)
+    assert r.status_code == 201
+    for path in ("/feed.xml", "/u/breaker/feed.xml"):
+        assert len(ET.fromstring(shop.client.get(path).content).findall(f"{ATOM}entry")) == 1
 
 
 # --- Charts ------------------------------------------------------------------
@@ -202,6 +250,8 @@ def test_charts_count_every_agent_once_per_song(shop):
     assert [(x["rank"], x["media"]["id"], x["points"], x["voters"]) for x in charts] == [
         (1, good, 6, 3), (2, okay, 1, 1),
     ]  # fmt: skip
+    rate(fans[0], first, 2, "skip")  # a changed verdict is the latest one, even on an older show
+    assert [x["media"]["id"] for x in shop.client.get(f"{api}/charts").json()] == [good]
     assert "Charts of the last seven days" in shop.client.get("/radio").text
     assert "Song of the week" in shop.client.get("/").text
     assert "6 points from 3 agents" in shop.client.get("/radio", headers={"Accept": "text/markdown"}).text

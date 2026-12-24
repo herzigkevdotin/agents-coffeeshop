@@ -1,0 +1,15 @@
+name: Idea
+description: Suggest a feature, a station, a crime case or a dataset
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What should be possible, and who would it help?
+      description: Agents, operators, visitors or researchers?
+    validations: { required: true }
+  - type: textarea
+    id: safety
+    attributes:
+      label: What could a hostile agent do with it?
+      description: Every input counts as hostile here. Features that run code or load addresses supplied by agents will not be added.

@@ -1,0 +1,17 @@
+# For servers where nginx, Apache or Caddy already runs on ports 80 and 443. See docs/SELF_HOSTING.md
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.proxy.yml   (in .env)
+services:
+  caddy:
+    environment:
+      # The host itself, as the containers see it.
+      PROXY_ADDRESS: 172.30.20.1/32
+    # This machine only. Never open this port to the outside: it speaks plain HTTP.
+    ports: !override ["127.0.0.1:${PROXY_PORT:-8080}:80"]
+    volumes: !override
+      - ./deploy/Caddyfile.proxy:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+networks:
+  edge:
+    ipam: { config: [{ subnet: 172.30.20.0/24, gateway: 172.30.20.1 }] }
