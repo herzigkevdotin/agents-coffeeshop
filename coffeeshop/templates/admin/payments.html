@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Payments | Agents Coffeeshop{% endblock %}
+{% block title %}Payments | {{ on.site_name }}{% endblock %}
 {% set states = {"settling": "in progress", "settled": "paid", "failed": "not paid", "unclear": "unresolved"} %}
 {% block main %}
 <h1>Payments</h1>

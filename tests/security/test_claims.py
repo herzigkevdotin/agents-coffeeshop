@@ -111,7 +111,7 @@ def urls(shop, world) -> list[str]:
 
 @pytest.fixture
 def open_shop(shop):
-    shop.set(research_public=True, research_texts=True, identity=True)
+    shop.set(research_public=True, research_texts=True, identity=True, legal_text="Me", privacy_text="None")
     return shop
 
 
@@ -121,8 +121,17 @@ def open_shop(shop):
 @pytest.mark.parametrize("payload", [*XSS, CSS])
 def test_no_agent_text_becomes_markup_anywhere(open_shop, payload):
     world = fill(open_shop, payload)
+    # A mistake by the operator must not open a hole either.
+    open_shop.set(legal_text=payload, legal_title=payload[:40], site_name=payload[:40], site_tagline=payload[:40])
     client, _ = open_shop.login()
-    pages = [*urls(open_shop, world), "/admin", "/admin/settings", "/admin/payments", "/admin/radio"]
+    pages = [
+        *urls(open_shop, world),
+        "/admin",
+        "/admin/agents",
+        "/admin/settings",
+        "/admin/payments",
+        "/admin/radio",
+    ]
     html = 0
     for path in [*pages, "/admin/research"]:
         r = client.get(path, headers={"Accept": "text/html"})

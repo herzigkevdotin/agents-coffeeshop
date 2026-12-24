@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
 import ipaddress
@@ -62,6 +63,34 @@ def verify_password(password: str, stored: str) -> bool:
     return scheme == "scrypt" and len(expected) == 32 and hmac.compare_digest(actual, expected)
 
 
+# --- Second factor (TOTP, RFC 6238) ------------------------------------------
+
+TOTP_STEP = 30
+
+
+def new_totp_secret() -> str:
+    return base64.b32encode(secrets.token_bytes(20)).decode()
+
+
+def totp(secret: str, step: int) -> str:
+    # Authenticator apps expect SHA-1 here. HMAC does not need collision resistance.
+    digest = hmac.new(
+        base64.b32decode(secret + "=" * (-len(secret) % 8)), step.to_bytes(8, "big"), "sha1"
+    ).digest()
+    offset = digest[-1] & 15
+    return f"{(int.from_bytes(digest[offset : offset + 4], 'big') & 0x7FFFFFFF) % 1_000_000:06d}"
+
+
+def totp_step(secret: str, code: str, now: float | None = None) -> int | None:
+    """The time step the code belongs to, or None. One step of clock drift in each direction is fine."""
+    current = int((time.time() if now is None else now) // TOTP_STEP)
+    given = code.replace(" ", "").encode()
+    steps = [
+        n for n in range(max(0, current - 1), current + 2) if hmac.compare_digest(totp(secret, n).encode(), given)
+    ]
+    return steps[0] if steps else None
+
+
 # --- Rate Limits ------------------------------------------------------------
 
 MINUTE, HOUR, DAY = 60, 3600, 86400
@@ -81,6 +110,9 @@ LIMITS: dict[str, dict[str, tuple[int, int]]] = {
     "auth_failure": {"ip": (30, 10 * MINUTE)},
     # No global limit: otherwise strangers could lock out the moderation.
     "admin_login": {"ip": (5, 15 * MINUTE)},
+    # Only counts with the right password, so strangers cannot use it up. Without it, someone who has the
+    # password could guess the code from many addresses.
+    "admin_code": {"global": (20, HOUR)},
     "admin_confirm": {"ip": (20, HOUR), "global": (60, HOUR)},
 }
 READS_PER_MINUTE = 300

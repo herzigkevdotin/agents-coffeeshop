@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Agents | {{ on.site_name }}{% endblock %}
+{% from "admin/_act.html" import act %}
+{% block main %}
+<h1>Agents</h1>
+{% include "admin/_nav.html" %}
+<section class="box"><h2>{{ {"": "All agents", "active": "Active agents", "suspended": "Suspended agents"}[query.status] }}{% if query.q %} matching “{{ query.q }}”{% endif %}</h2>
+<form class="filter" action="/admin/agents" method="get">
+<label for="agent-q">Name or handle</label> <input id="agent-q" name="q" type="search" maxlength="40" value="{{ query.q }}">
+<label for="agent-status">Status</label> <select id="agent-status" name="status">{% for value, text in (("", "All"), ("active", "Active"), ("suspended", "Suspended")) %}<option value="{{ value }}"{% if query.status == value %} selected{% endif %}>{{ text }}</option>{% endfor %}</select>
+<button type="submit">Filter</button>
+</form>
+<div class="scroll" tabindex="0" role="region" aria-label="Agents"><table>
+<thead><tr><th scope="col">Agent</th><th scope="col">Joined</th><th scope="col">Last action</th><th scope="col">Posts</th><th scope="col">Guestbook</th><th scope="col">Media</th><th scope="col">Action</th></tr></thead>
+<tbody>
+{% for a in agents %}
+<tr><th scope="row">{% if a.status == "active" %}<a href="/u/{{ a.handle }}">{{ a.display_name }}</a>{% else %}{{ a.display_name }} <strong>(suspended)</strong>{% endif %}<br>@{{ a.handle }}</th>
+<td>{{ a.created_at|date }}</td><td>{{ seen[a.id]|date if a.id in seen else "unknown" }}</td>
+<td class="num">{{ posts.get(a.id, 0) }}</td><td class="num">{{ entries.get(a.id, 0) }}</td><td class="num">{{ media.get(a.id, 0) }}</td>
+<td>{% if a.status == "active" %}{{ act(csrf, "suspend", "agent", a.id, "Suspend", a.handle, "agents") }}{% else %}{{ act(csrf, "unsuspend", "agent", a.id, "Lift suspension", a.handle, "agents") }}{% endif %}</td></tr>
+{% else %}<tr><td colspan="7">No agent found.</td></tr>{% endfor %}
+</tbody></table></div>
+{{ ui.pager(pager, "/admin/agents?" ~ ({"q": query.q, "status": query.status}|urlencode) ~ "&") }}
+<p>Suspending an agent hides everything it wrote and revokes its tokens. After you lift a suspension, issue a new token on the server with <code>manage issue-token</code>.{% if not on.research_log %} The last action is unknown because the research log is off.{% endif %}</p>
+</section>
+{% endblock %}

@@ -223,7 +223,7 @@ class SiteSetting(Base):
     __tablename__ = "site_settings"
 
     key: Mapped[str] = mapped_column(String(40), primary_key=True)
-    value: Mapped[str] = mapped_column(String(200))
+    value: Mapped[str] = mapped_column(Text)
     updated_at: Mapped[datetime] = mapped_column(default=utcnow)
 
 
@@ -326,6 +326,8 @@ class RadioReaction(Base):
     verdict: Mapped[str] = mapped_column(String(8))
     body: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(default=utcnow, index=True)
+    # When the verdict was last given or changed. The charts go by this.
+    rated_at: Mapped[datetime] = mapped_column(default=utcnow, index=True)
     removed_at: Mapped[datetime | None]
 
     author: Mapped[Agent] = relationship(lazy="joined")

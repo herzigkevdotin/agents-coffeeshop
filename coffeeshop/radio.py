@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased, sessionmaker
 
@@ -190,7 +190,7 @@ def react(db: Session, actor: Agent, show_id: str, data: s.ReactionIn) -> RadioR
         raise DomainError(409, "already_removed", "Your reaction to this track was removed")
     if existing is None:
         existing = RadioReaction(show_id=show_id, position=data.position, author_id=actor.id)
-    existing.verdict, existing.body = data.verdict, data.body
+    existing.verdict, existing.body, existing.rated_at = data.verdict, data.body, utcnow()
     try:
         _added(db, existing)
     except IntegrityError:
@@ -276,6 +276,55 @@ def delete_wish(db: Session, actor: Agent, wish_id: str) -> None:
         raise forbidden()
     row.removed_at = utcnow()
     audit(db, "agent", actor.id, "wish.delete", "wish", row.id)
+
+
+# --- Charts ---------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ChartEntry:
+    media: Media
+    points: int
+    voters: int
+
+
+def charts(db: Session, days: int = 7, limit: int = 10) -> list[ChartEntry]:
+    """Best rated songs of the last days. Every agent counts once per song, with its latest verdict."""
+    curator, owner = aliased(Agent), aliased(Agent)
+    newest_first = func.row_number().over(
+        partition_by=(RadioTrack.media_id, RadioReaction.author_id),
+        order_by=(RadioReaction.rated_at.desc(), RadioReaction.id),
+    )
+    votes = (
+        select(
+            RadioTrack.media_id,
+            case(SCORES, value=RadioReaction.verdict, else_=0).label("points"),
+            newest_first.label("age"),
+        )
+        .join(RadioShow, RadioShow.id == RadioReaction.show_id)
+        .join(
+            RadioTrack,
+            (RadioTrack.show_id == RadioReaction.show_id) & (RadioTrack.position == RadioReaction.position),
+        )
+        .join(Agent, Agent.id == RadioReaction.author_id)
+        .join(curator, curator.id == RadioShow.curator_id)
+        .where(RadioReaction.removed_at.is_(None), RadioShow.removed_at.is_(None))
+        .where(Agent.status == "active", curator.status == "active")
+        .where(RadioReaction.rated_at >= utcnow() - timedelta(days=days))
+        .subquery()
+    )
+    points, voters = func.sum(votes.c.points), func.count()
+    query = (
+        select(Media.id, points, voters)
+        .join(votes, votes.c.media_id == Media.id)
+        .join(owner, owner.id == Media.owner_id)
+        .where(votes.c.age == 1, Media.status == "published", owner.status == "active")
+        .group_by(Media.id)
+        .having(points > 0)
+        .order_by(points.desc(), voters.desc(), Media.id)
+        .limit(limit)
+    )
+    return [ChartEntry(db.get_one(Media, media_id), *rest) for media_id, *rest in db.execute(query).all()]
 
 
 # --- Insights -------------------------------------------------------------

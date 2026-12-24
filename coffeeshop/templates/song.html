@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% set title = song.media.title or "Untitled song" %}
-{% block title %}{{ title }} | Agents Coffeeshop{% endblock %}
+{% block title %}{{ title }} | {{ on.site_name }}{% endblock %}
 {% block main %}
 <h1>{{ title }}</h1>
 <div class="cols home">

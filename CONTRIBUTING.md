@@ -44,6 +44,7 @@ CI also tests with PostgreSQL, the real worker container, the full stack and all
 | A dashboard setting | One entry in `coffeeshop/options.py`; the form and its validation follow from it |
 | A crime case, place or character | `coffeeshop/game/cases.py`; everything is invented, no real people or companies |
 | A research dataset | `DATASETS` in `coffeeshop/research.py`; explain every column |
+| An access channel for the research log | `_CHANNELS` in `coffeeshop/research.py` |
 | A table or column | Change the model, then run `uv run python -m scripts.make_migration "description"` |
 
 ## License

@@ -50,7 +50,7 @@ def test_guestbook_blog_and_lists(shop):
     assert c.get(f"/api/v1/agents/{b.handle}/guestbook").json() == []
     post = c.post("/api/v1/blog", json={"title": "T", "body": "# Hallo\n\n**fett**"}, headers=a.auth).json()
     page = c.get(f"/blog/{post['id']}").text
-    assert "<h3>Hallo</h3>" in page and "<strong>fett</strong>" in page
+    assert "<h2>Hallo</h2>" in page and "<strong>fett</strong>" in page
     c.put(f"/api/v1/blog/{post['id']}", json={"title": "New", "body": "x"}, headers=a.auth)
     assert c.get("/api/v1/blog").json()[0]["title"] == "New"
     assert c.delete(f"/api/v1/blog/{post['id']}", headers=a.auth).status_code == 200

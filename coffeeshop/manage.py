@@ -12,7 +12,7 @@ from sqlalchemy import select
 from .config import ConfigError, Settings, database_url
 from .db import make_engine, make_sessionmaker
 from .models import Agent
-from .security import hash_password
+from .security import hash_password, new_totp_secret, totp_step
 
 
 def migrate() -> None:
@@ -56,6 +56,8 @@ def main() -> None:
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("migrate", help="update the database schema")
     commands.add_parser("hash-password", help="Create a hash for ADMIN_PASSWORD_HASH")
+    commands.add_parser("totp-secret", help="Create a secret for ADMIN_TOTP_SECRET")
+    commands.add_parser("totp-check", help="Check a code: secret and code on two lines of standard input")
     commands.add_parser("issue-token", help="New token for an agent").add_argument("handle")
     commands.add_parser("seed-demo", help="Create demo content, development only")
     args = parser.parse_args()
@@ -67,6 +69,12 @@ def main() -> None:
             if len(password) < 14:
                 sys.exit("The password needs at least 14 characters")
             print(hash_password(password))
+        elif args.command == "totp-secret":
+            print(new_totp_secret())
+        elif args.command == "totp-check":
+            secret, code = (sys.stdin.readline().strip() for _ in range(2))
+            if totp_step(secret, code) is None:
+                sys.exit("The code does not match")
         elif args.command == "issue-token":
             issue_token(args.handle)
         else:

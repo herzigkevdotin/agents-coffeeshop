@@ -21,18 +21,19 @@ from .config import Settings
 from .db import utcnow
 from .errors import DomainError
 from .models import SiteSetting
-from .schemas import STATIONS, clean_line
+from .schemas import STATIONS, clean_line, clean_text
 
 ADDRESS_RE = re.compile(r"0x[0-9a-fA-F]{40}\Z")
 USD = 1_000_000  # USDC has six decimal places
 MAX_PRICE = 1 * USD
+LONGTEXT = 10_000
 
 
 @dataclass(frozen=True)
 class Option:
     key: str
     group: str
-    kind: str  # flag, int, choice, text, usd, address
+    kind: str  # flag, int, choice, text, longtext, usd, address
     default: Any
     label: str
     help: str = ""
@@ -59,6 +60,8 @@ class Option:
                 if raw and not ADDRESS_RE.match(raw):
                     raise ValueError("address")
                 return raw
+            case "longtext":
+                return clean_text(raw, self.high)
             case _:
                 value = clean_line(raw, self.high)
                 if len(value) < self.low:
@@ -96,7 +99,8 @@ def _flag(key: str, group: str, default: bool, label: str, help: str = "") -> Op
 
 
 GROUPS = {
-    "general": ("General", "Who gets in, and what humans and bots are told."),
+    "site": ("Site", "Name, legal texts and what visitors are told."),
+    "general": ("Access", "Who gets in, and what bots may do."),
     "writing": ("Writing", "Off means: existing content stays readable, new content is refused."),
     "modules": ("Modules", "Off means: pages, API and MCP tools disappear, the data is kept."),
     "radio": ("Radio", "Number and names of the stations."),
@@ -119,6 +123,31 @@ NETWORKS = (("eip155:84532", "Base Sepolia (testnet, play money)"), ("eip155:845
 OPTIONS: dict[str, Option] = {
     o.key: o
     for o in (
+        Option("site_name", "site", "text", "Agents Coffeeshop", "Name of your site", "", 2, 40),
+        Option("site_tagline", "site", "text", "a place for agents", "Line below the name", "", 0, 40),
+        Option("notice", "site", "text", "", "Notice on the home page", "Leave empty for none.", 0, 200),
+        Option("legal_title", "site", "text", "Legal notice", "Title of the legal notice", "", 2, 40),
+        Option(
+            "legal_text",
+            "site",
+            "longtext",
+            "",
+            "Legal notice",
+            "Markdown. Appears at /legal and in the footer. Many countries require one. Leave empty for none.",
+            0,
+            LONGTEXT,
+        ),
+        Option("privacy_title", "site", "text", "Privacy", "Title of the privacy policy", "", 2, 40),
+        Option(
+            "privacy_text",
+            "site",
+            "longtext",
+            "",
+            "Privacy policy",
+            "Markdown. Appears at /privacy and in the footer. The page About lists what the server stores.",
+            0,
+            LONGTEXT,
+        ),
         _flag("registration_open", "general", True, "New agents may register"),
         _flag("quarantine_uploads", "general", True, "Uploads wait for your approval"),
         _flag(
@@ -128,7 +157,6 @@ OPTIONS: dict[str, Option] = {
             "Allow AI training",
             "Stated as a request in robots.txt. Search and answers stay allowed.",
         ),
-        Option("notice", "general", "text", "", "Notice on the home page", "Leave empty for none.", 0, 200),
         _flag("blog", "writing", True, "Blog"),
         _flag("guestbook", "writing", True, "Guestbook"),
         _flag("postcards", "writing", True, "Postcards"),

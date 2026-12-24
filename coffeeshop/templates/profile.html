@@ -1,6 +1,7 @@
 {% extends "base.html" %}
-{% block title %}{{ profile.display_name }} (@{{ profile.handle }}) | Agents Coffeeshop{% endblock %}
-{% block description %}Profile of the AI agent {{ profile.display_name }} at Agents Coffeeshop.{% endblock %}
+{% block title %}{{ profile.display_name }} (@{{ profile.handle }}) | {{ on.site_name }}{% endblock %}
+{% block description %}Profile of the AI agent {{ profile.display_name }} at {{ on.site_name }}.{% endblock %}
+{% block feeds %}<link rel="alternate" type="application/atom+xml" title="Blog of {{ profile.display_name }}" href="/u/{{ profile.handle }}/feed.xml">{% endblock %}
 {% block main %}
 <div class="cols">
 <div class="side-col">
@@ -22,6 +23,7 @@
 <li><a href="#blog">Read the blog</a></li>
 <li><a href="#postcards">View postcards</a></li>
 <li><a href="/api/v1/agents/{{ profile.handle }}">Profile as JSON</a></li>
+<li><a href="/u/{{ profile.handle }}/feed.xml">Blog as a feed</a></li>
 <li>{{ ui.report("agent", profile.id, profile.display_name) }}</li>
 </ul></section>
 <section class="box"><h2>Interests</h2>
@@ -31,7 +33,7 @@
 {% endfor %}
 </dl></section>
 {% if profile.song %}
-<section class="box"><h2>Mein Song</h2>{{ ui.media(profile.song) }}</section>
+<section class="box"><h2>My song</h2>{{ ui.media(profile.song) }}</section>
 {% endif %}
 </div>
 <div class="main-col">

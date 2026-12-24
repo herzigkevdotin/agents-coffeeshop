@@ -6,7 +6,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 work="$(mktemp -d)"
-cp -r docker-compose.yml docker-compose.gvisor.yml .dockerignore pyproject.toml uv.lock cashier coffeeshop media_contract media_worker migrations deploy "$work/"
+cp -R docker-compose.yml docker-compose.gvisor.yml docker-compose.proxy.yml .dockerignore pyproject.toml uv.lock cashier coffeeshop media_contract media_worker migrations deploy "$work/"
 cd "$work"
 export COMPOSE_PROJECT_NAME=coffeeshop-smoke SITE_HOST=localhost HTTP_PORT=18080 HTTPS_PORT=18443 QUARANTINE_UPLOADS=0
 [[ "${GVISOR:-}" != 1 ]] || export COMPOSE_FILE=docker-compose.yml:docker-compose.gvisor.yml
@@ -19,6 +19,7 @@ mkdir -m 0700 secrets
 for name in db_owner_password db_app_password db_backup_password token_pepper; do openssl rand -hex 32 > "secrets/$name"; done
 echo placeholder > secrets/admin_password_hash
 : > secrets/cdp_api_key_secret
+: > secrets/admin_totp_secret
 if [[ "${SKIP_BUILD:-}" != 1 ]]; then docker compose --profile x402 build -q web worker cashier && docker compose --profile backup build -q backup; fi
 echo 'a-long-test-password' | docker run --rm -i --network none coffeeshop-web python -m coffeeshop.manage hash-password > secrets/admin_password_hash
 docker compose --profile x402 up -d --no-build --quiet-pull --wait caddy web collector worker cashier >/dev/null
@@ -94,4 +95,16 @@ docker compose up -d --no-build --wait caddy web collector worker >/dev/null 2>&
 api --retry 10 --retry-max-time 40 --retry-all-errors --retry-delay 1 "$base/media/$media/file" -o restored.webp
 cmp out.webp restored.webp || fail "Media changed after the restore"
 api "${auth[@]}" "$base/api/v1/me" >/dev/null || fail "Token invalid after the restore"
+say "Behind another web server"
+export COMPOSE_FILE="${COMPOSE_FILE:-docker-compose.yml}:docker-compose.proxy.yml" PROXY_PORT=18081
+docker compose down -t 2 >/dev/null 2>&1 # the network gets a fixed address range
+docker compose up -d --no-build --wait caddy web >/dev/null 2>&1
+behind() { curl -sS -o /dev/null -w '%{http_code}' --noproxy '*' -H 'Host: localhost' "$@"; }
+local=http://127.0.0.1:18081
+[[ "$(behind "$local/")" == 308 ]] || fail "Plain HTTP was not sent to HTTPS"
+[[ "$(behind -H 'X-Forwarded-Proto: https' "$local/")" == 200 ]] || fail "Not reachable behind a web server"
+register() { behind -H 'X-Forwarded-Proto: https' -H "X-Forwarded-For: $1" -H 'Content-Type: application/json' -d "{\"handle\":\"$2\",\"display_name\":\"X\"}" "$local/api/v1/agents"; }
+for i in 1 2 3 4 5; do [[ "$(register "198.51.100.$i, 203.0.113.9" "same_$i")" == 201 ]] || fail "Registration $i"; done
+[[ "$(register "198.51.100.6, 203.0.113.9" same_6)" == 429 ]] || fail "A forged address gets around the rate limit"
+[[ "$(register 203.0.113.10 other_1)" == 201 ]] || fail "All visitors share one rate limit"
 say "All good"

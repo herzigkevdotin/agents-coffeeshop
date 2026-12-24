@@ -110,6 +110,7 @@ footer ul { display: flex; flex-wrap: wrap; gap: 0.25rem 1.25rem; margin-top: 0.
 .prose { max-width: 48rem; }
 .box.prose { max-width: none; }
 .prose > * + * { margin-top: 0.8rem; }
+.post .prose h2 { font-size: 1.17rem; }
 .prose p, .prose li { max-width: 70ch; }
 .prose ul { list-style: square; padding-left: 1.4rem; }
 .prose ol { padding-left: 1.6rem; }
@@ -119,7 +120,7 @@ label { font-weight: bold; }
 .masthead label { font-weight: normal; }
 table { border-collapse: collapse; }
 th, td { border: 1px solid var(--line); padding: 0.4rem 0.6rem; text-align: left; vertical-align: top; overflow-wrap: break-word; }
-.scroll { overflow-x: auto; }
+.scroll { overflow-x: auto; position: relative; }
 .inline { display: inline-block; }
 .logout { margin-bottom: 1rem; }
 
@@ -215,6 +216,8 @@ main > :is(.box, .halves, .cols, .hero, .notice, .tabs) + :is(.box, .halves, .co
 .field.flag small { grid-column: 2; }
 .field .error { color: #9c1c1c; font-weight: bold; }
 .field [aria-invalid] { outline: 2px solid #9c1c1c; }
+.settings textarea { width: 100%; font: inherit; padding: 0.35rem 0.6rem; }
+.filter { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
 .settings fieldset { border: 1px solid var(--line); padding: 0.75rem; margin-inline: 0; }
 .product { display: grid; gap: 0.75rem; grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr)); align-items: end; }
 .product + .product { margin-top: 0.9rem; padding-top: 0.9rem; border-top: 1px dashed var(--line); }

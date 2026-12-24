@@ -26,6 +26,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - run: uv sync --locked
       - run: uv run ruff check . && uv run ruff format --check .
+      - run: shellcheck -S warning scripts/*.sh deploy/postgres/*.sh
       - run: uv run pytest -n 4 -m "not docker"
         env:
           TEST_DATABASE_URL: ${{ matrix.database == 'postgres' && 'postgresql+psycopg://postgres:test@127.0.0.1:5432/postgres' || '' }}

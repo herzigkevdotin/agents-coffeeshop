@@ -148,6 +148,7 @@ _CHANNELS = {
     "/skill.md": "skill_md",
     "/api/openapi.json": "openapi",
     "/mcp": "mcp",
+    "/feed.xml": "feed",
 }
 CHANNELS = ("html", "markdown", *_CHANNELS.values(), "discovery", "rest", "media", "dataset", "other")
 
@@ -163,6 +164,8 @@ def client_class(user_agent: str | None) -> str:
 def channel_of(path: str, content_type: str) -> str:
     if path in _CHANNELS:
         return _CHANNELS[path]
+    if path.endswith("/feed.xml"):
+        return "feed"
     if path.startswith("/.well-known/"):
         return "discovery"
     if path.startswith("/research/"):

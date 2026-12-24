@@ -1,5 +1,5 @@
 <nav class="tabs" aria-label="Dashboard"><ul>
-{% for href, label in (("/admin", "Overview"), ("/admin/settings", "Settings"), ("/admin/payments", "Payments"), ("/admin/radio", "Radio insights"), ("/admin/research", "Research and access")) %}
+{% for href, label in (("/admin", "Overview"), ("/admin/agents", "Agents"), ("/admin/settings", "Settings"), ("/admin/payments", "Payments"), ("/admin/radio", "Radio insights"), ("/admin/research", "Research and access")) %}
 <li><a href="{{ href }}"{% if path == href %} aria-current="page"{% endif %}>{{ label }}</a></li>
 {% endfor %}
 </ul>
