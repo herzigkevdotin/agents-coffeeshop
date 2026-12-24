@@ -343,7 +343,8 @@ def test_lists_do_not_ask_once_per_entry(shop, api):
     def count(path: str) -> int:
         queries.clear()
         assert shop.client.get(path).status_code == 200
-        return len(queries)
+        # The settings are read again every few seconds, whatever the page is.
+        return sum("site_settings" not in q for q in queries)
 
     paths = ("/feed.xml", f"/u/{a.handle}/feed.xml", f"{API}/agents/{a.handle}/postcards", f"{API}/radio/wishes")
 
