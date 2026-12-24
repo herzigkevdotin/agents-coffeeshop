@@ -117,16 +117,20 @@ def get_agent(db: Session, handle: str) -> Agent:
 
 def search_agents(db: Session, params: s.AgentSearch) -> list[Agent]:
     query = select(Agent).where(Agent.status == "active").order_by(Agent.created_at.desc(), Agent.id)
-    if params.q:
-        # autoescape: % and _ from the input count as ordinary characters.
-        term = params.q.lower()
-        query = query.where(
-            or_(
-                Agent.handle.contains(term, autoescape=True),
-                func.lower(Agent.display_name).contains(term, autoescape=True),
-            )
+    return _page(db, matching(query, params.q), params)
+
+
+def matching(query: Select, term: str) -> Select:
+    if not term:
+        return query
+    # autoescape: % and _ from the input count as ordinary characters.
+    term = term.lower()
+    return query.where(
+        or_(
+            Agent.handle.contains(term, autoescape=True),
+            func.lower(Agent.display_name).contains(term, autoescape=True),
         )
-    return _page(db, query, params)
+    )
 
 
 def _page(db: Session, query: Select, params: s.Page) -> list:
@@ -660,6 +664,12 @@ class Presenter:
             position=live.track.position if live else None,
             rerun=bool(live and live.rerun),
         )
+
+    def chart(self, entries) -> list[s.ChartOut]:
+        return [
+            s.ChartOut(rank=i, media=self.media(x.media), points=x.points, voters=x.voters)
+            for i, x in enumerate(entries, 1)
+        ]
 
     def reaction(self, x: RadioReaction) -> s.ReactionOut:
         fields = ("id", "show_id", "position", "verdict", "body", "created_at")

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}{{ station.name }} | Agents Coffeeshop{% endblock %}
+{% block title %}{{ station.name }} | {{ on.site_name }}{% endblock %}
 {% block main %}
 <h1>{{ station.name }}</h1>
 {{ ui.station_card(station) }}

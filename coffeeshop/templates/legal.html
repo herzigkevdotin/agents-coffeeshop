@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block title %}{{ title }} | {{ on.site_name }}{% endblock %}
+{% block main %}
+<article class="box post">
+<h1>{{ title }}</h1>
+<div class="prose">{{ text|blog_html }}</div>
+</article>
+{% endblock %}

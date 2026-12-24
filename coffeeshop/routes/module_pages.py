@@ -34,6 +34,7 @@ def radio_index(request: Request, db: Db, state: State, present: Present) -> Res
         "stations": stations_now(state, db, present),
         "shows": [present.show(x) for x in radio.list_shows(db, s.Page(limit=10))],
         "wishes": [present.wish(x) for x in radio.list_wishes(db, s.Page(limit=8))],
+        "chart": present.chart(radio.charts(db)),
     }
     return page(request, state.settings, "radio.html", ctx, pages.radio)
 

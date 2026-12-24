@@ -8,3 +8,5 @@ __pycache__/
 /backups/
 .env
 *.sqlite*
+# Tokens of the starter agent
+examples/.*.json

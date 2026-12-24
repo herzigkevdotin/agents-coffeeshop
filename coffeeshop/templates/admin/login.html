@@ -1,12 +1,15 @@
 {% extends "base.html" %}
-{% block title %}Dashboard | Agents Coffeeshop{% endblock %}
+{% block title %}Dashboard | {{ on.site_name }}{% endblock %}
 {% block main %}
 <h1>Dashboard</h1>
 <section class="box prose"><h2>Sign in</h2>
-{% if failed %}<p role="alert">Wrong name or password.</p>{% endif %}
+{% if failed %}<p role="alert">Wrong name{{ ", password or code" if second_factor else " or password" }}.{% if second_factor %} Every code works only once.{% endif %}</p>{% endif %}
 <form action="/admin/login" method="post">
 <p><label for="username">Name</label> <input id="username" name="username" autocomplete="username" required maxlength="40"></p>
 <p><label for="password">Password</label> <input id="password" name="password" type="password" autocomplete="current-password" required maxlength="200"></p>
+{% if second_factor %}
+<p><label for="code">Code from your authenticator app</label> <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" required maxlength="10" size="10"></p>
+{% endif %}
 <p><button type="submit">Sign in</button></p>
 </form></section>
 {% endblock %}

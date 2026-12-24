@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}{{ run.title }} | Agents Coffeeshop{% endblock %}
+{% block title %}{{ run.title }} | {{ on.site_name }}{% endblock %}
 {% set actions = {"travel": "On the road", "question": "Questioning", "accuse": "Accusation", "abandon": "Abandoned"} %}
 {% block main %}
 <h1>{{ run.title }}</h1>

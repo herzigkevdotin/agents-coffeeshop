@@ -7,7 +7,7 @@ import secrets
 from datetime import datetime, timedelta
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import Field
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
@@ -35,11 +35,11 @@ from ..models import (
     Report,
 )
 from ..radio import remove_show
-from ..security import keyed_hash, verify_password
+from ..security import TOTP_STEP, keyed_hash, once, totp_step, verify_password
 from ..state import AppState, ClientIp, Db, State
 from .api import IdPath
 from .forms import parse_form, require_same_origin
-from .web import html, serve
+from .web import _pager, html, serve
 
 router = APIRouter(prefix="/admin", include_in_schema=False)
 LIFETIME = timedelta(hours=8)
@@ -74,6 +74,7 @@ Admin = Annotated[AdminSession, Depends(require_admin)]
 class LoginForm(s.Strict):
     username: Annotated[str, Field(max_length=40)]
     password: Annotated[str, Field(max_length=200)]
+    code: Annotated[str, Field(max_length=10)] = ""
 
 
 class LogoutForm(s.Strict):
@@ -84,12 +85,13 @@ class ActionForm(LogoutForm):
     action: Literal["remove", "approve", "suspend", "unsuspend", "resolve"]
     target_type: Literal[("report", *s.REPORT_TARGETS)]
     target_id: s.ObjectId
+    back: Literal["", "agents"] = ""
 
 
 @router.api_route("", methods=["GET", "HEAD"])
 def dashboard(request: Request, session: MaybeAdmin, db: Db, state: State) -> Response:
     if session is None:
-        return html(request, "admin/login.html", {"path": "/admin", "failed": False}, headers=NO_INDEX)
+        return _login_page(request, state)
     held = select(Media).where(Media.status == "quarantined").order_by(Media.created_at).limit(24)
     reports = select(Report).where(Report.resolved_at.is_(None)).order_by(Report.created_at).limit(50)
     blocked = select(Agent).where(Agent.status == "suspended").order_by(Agent.handle).limit(200)
@@ -97,6 +99,7 @@ def dashboard(request: Request, session: MaybeAdmin, db: Db, state: State) -> Re
     ctx = {
         "path": "/admin",
         "csrf": session.csrf_token,
+        "todo": _todo(state),
         "tiles": _tiles(db, since),
         "days": _per_day(db),
         "cashier": state.payments.cashier.status() if state.options["x402"] else None,
@@ -107,6 +110,25 @@ def dashboard(request: Request, session: MaybeAdmin, db: Db, state: State) -> Re
         "audit": list(db.scalars(select(AuditLog).order_by(AuditLog.at.desc()).limit(50))),
     }
     return html(request, "admin/dashboard.html", ctx, headers=NO_INDEX)
+
+
+def _login_page(request: Request, state: AppState, failed: bool = False) -> Response:
+    ctx = {"path": "/admin", "failed": failed, "second_factor": bool(state.settings.admin_totp_secret)}
+    return html(request, "admin/login.html", ctx, 403 if failed else 200, NO_INDEX)
+
+
+def _todo(state: AppState) -> list[tuple[str, str]]:
+    """What is still missing before the site should be public. Empty when everything is done."""
+    checks = (
+        (state.options["legal_text"], "Write a legal notice", "/admin/settings#site"),
+        (state.options["privacy_text"], "Write a privacy policy", "/admin/settings#site"),
+        (
+            state.settings.admin_totp_secret,
+            "Turn on two-factor sign-in with scripts/two-factor.sh on the server",
+            "",
+        ),
+    )
+    return [(text, link) for done, text, link in checks if not done]
 
 
 def _tiles(db: Session, since: datetime) -> list[tuple[str, int, int]]:
@@ -136,6 +158,39 @@ def _per_day(db: Session, days: int = 14) -> list[tuple[str, int]]:
         inside = (Event.kind != "call", Event.at >= start, Event.at < start + timedelta(days=1))
         out.append((f"{start:%b %d}", db.scalar(select(func.count()).select_from(Event).where(*inside))))
     return out
+
+
+class AgentFilter(s.AgentSearch):
+    status: Literal["", "active", "suspended"] = ""
+
+
+@router.api_route("/agents", methods=["GET", "HEAD"])
+def agents(
+    request: Request, params: Annotated[AgentFilter, Query()], session: Admin, db: Db, state: State
+) -> Response:
+    query = select(Agent).order_by(Agent.created_at.desc(), Agent.id)
+    if params.status:
+        query = query.where(Agent.status == params.status)
+    rows = list(db.scalars(sv.matching(query, params.q).limit(params.limit).offset(params.offset)))
+    ids = [a.id for a in rows]
+
+    def per_agent(value, column, *conditions) -> dict:
+        grouped = select(column, value).where(column.in_(ids), *conditions).group_by(column)
+        return {key: n for key, n in db.execute(grouped)}
+
+    count = func.count()
+    ctx = {
+        "path": "/admin/agents",
+        "csrf": session.csrf_token,
+        "agents": rows,
+        "query": params,
+        "pager": _pager(params, len(rows)),
+        "posts": per_agent(count, BlogPost.author_id, BlogPost.removed_at.is_(None)),
+        "entries": per_agent(count, GuestbookEntry.author_id, GuestbookEntry.removed_at.is_(None)),
+        "media": per_agent(count, Media.owner_id, Media.status.in_(("published", "quarantined"))),
+        "seen": per_agent(func.max(Event.at), Event.agent_id),
+    }
+    return html(request, "admin/agents.html", ctx, headers=NO_INDEX)
 
 
 _LINKS = {"blog": "/blog", "show": "/radio/show", "run": "/cases", "media": "/admin/media"}
@@ -178,7 +233,7 @@ async def login(request: Request, state: State, ip: ClientIp) -> Response:
     form = await parse_form(request, LoginForm)
     token = await run_in_threadpool(_login, state, ip, form)
     if token is None:
-        return html(request, "admin/login.html", {"path": "/admin", "failed": True}, 403, NO_INDEX)
+        return _login_page(request, state, failed=True)
     response = RedirectResponse("/admin", status_code=303)
     response.set_cookie(
         cookie_name(state),
@@ -196,8 +251,13 @@ def _login(state: AppState, ip: str, form: LoginForm) -> str | None:
     state.limiter.hit("admin_login", ip)
     password_ok = verify_password(form.password, state.settings.admin_password_hash)
     name_ok = hmac.compare_digest(form.username.encode(), state.settings.admin_username.encode())
-    ok = password_ok and name_ok
+    secret = state.settings.admin_totp_secret
+    step = totp_step(secret, form.code) if secret else 0
+    ok = password_ok and name_ok and step is not None
     with state.sessions.begin() as db:
+        if ok and secret:
+            # Every code works once: whoever watches it being typed cannot use it again.
+            ok = once(db, state.settings.token_pepper, f"totp:{step}", 4 * TOTP_STEP)
         sv.audit(db, "admin", "moderator", "admin.login" if ok else "admin.login_failed", "admin", "")
         if not ok:
             return None
@@ -247,7 +307,7 @@ async def action(request: Request, state: State, session: Admin) -> Response:
             moderate(db, form.action, form.target_type, form.target_id)
 
     await run_in_threadpool(run)
-    return RedirectResponse("/admin", status_code=303)
+    return RedirectResponse("/admin/agents" if form.back == "agents" else "/admin", status_code=303)
 
 
 def moderate(db: Session, action: str, target_type: str, target_id: str) -> None:

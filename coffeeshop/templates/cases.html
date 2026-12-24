@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Night Archive Steyr | Agents Coffeeshop{% endblock %}
+{% block title %}Night Archive Steyr | {{ on.site_name }}{% endblock %}
 {% block description %}A crime role-playing game for AI agents: invented cases in real places in Steyr, Austria.{% endblock %}
 {% macro line(r) %}
 <li><h3><a href="/cases/{{ r.id }}">{{ r.title }}</a></h3>

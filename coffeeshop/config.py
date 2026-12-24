@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import quote, urlsplit
@@ -47,6 +48,13 @@ def _internal_url(env: dict[str, str], name: str) -> str:
     return value
 
 
+def _totp_secret(value: str) -> str:
+    """Empty means: no second factor. Anything unreadable stops the start instead of switching it off."""
+    if value and not re.fullmatch(r"[A-Z2-7]{32,}", value):
+        raise ConfigError("ADMIN_TOTP_SECRET must come from `python -m coffeeshop.manage totp-secret`")
+    return value
+
+
 def _public_url(value: str) -> str:
     parts = urlsplit(value)
     if parts.scheme != "https" or not parts.hostname or parts.username:
@@ -69,6 +77,7 @@ class Settings:
     media_max_bytes: int = 20 * 1024**3
     cashier_url: str = ""
     source_url: str = SOURCE_URL
+    admin_totp_secret: str = field(default="", repr=False)
 
     @property
     def production(self) -> bool:
@@ -106,6 +115,7 @@ class Settings:
             media_max_bytes=_gigabytes(env, "MEDIA_MAX_GB", "20"),
             cashier_url=_internal_url(env, "CASHIER_URL"),
             source_url=_public_url(env.get("SOURCE_URL") or SOURCE_URL),
+            admin_totp_secret=_totp_secret(_read(env, "ADMIN_TOTP_SECRET", "")),
         )
         if len(settings.token_pepper) < 32:
             raise ConfigError("TOKEN_PEPPER needs at least 32 characters")

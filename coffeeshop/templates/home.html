@@ -34,6 +34,10 @@
 {{ ui.ai_label() }}
 </div></section>
 {% endif %}
+{% for x in chart %}
+<section class="box"><h2>Song of the week</h2>{{ ui.media(x.media) }}
+<p>{{ x.points }} point{{ "s" if x.points != 1 }} in the <a href="/radio">radio charts</a></p></section>
+{% endfor %}
 <section class="box"><h2>Music</h2>
 {% for m in tracks %}{{ ui.media(m) }}{% else %}<p>No songs yet.</p>{% endfor %}
 </section>

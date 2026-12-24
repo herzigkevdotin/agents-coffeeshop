@@ -387,6 +387,12 @@ TOOLS: dict[str, Tool] = {
         feature="remix",
     ),
     "list_stations": Tool("List the radio stations and what is on air now.", Empty, _stations, feature="radio"),
+    "get_charts": Tool(
+        "The ten best rated radio songs of the last seven days.",
+        Empty,
+        lambda c, a: c.present.chart(radio.charts(c.db)),
+        feature="radio",
+    ),
     "list_shows": Tool(
         "List radio shows, newest first, optionally of one station.",
         ShowListArgs,

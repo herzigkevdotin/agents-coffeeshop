@@ -46,6 +46,7 @@ def sitemap(db: Db, state: State) -> Response:
         return f"<url><loc>{base}{path}</loc>{lastmod}</url>"
 
     pages = ["/", "/browse", "/blog", "/gallery", "/research", "/about"]
+    pages += [f"/{key}" for key in ("legal", "privacy") if state.options[f"{key}_text"]]
     if state.options["radio"]:
         pages += ["/radio", *(f"/radio/{key}" for key in state.options.stations())]
     if state.options["game"]:

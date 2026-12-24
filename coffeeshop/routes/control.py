@@ -105,6 +105,8 @@ def _hint(option) -> str:
             return "Please enter an amount from 0.001 to 1 USD, for example 0.05."
         case "address":
             return "Please enter an address: 0x followed by 40 characters from 0-9 and a-f."
+        case "longtext":
+            return f"Please enter at most {option.high} characters without invisible control characters."
         case "text":
             return f"Please enter {option.low} to {option.high} characters on one line."
         case _:

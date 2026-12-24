@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Settings | Agents Coffeeshop{% endblock %}
+{% block title %}Settings | {{ on.site_name }}{% endblock %}
 {% macro note(key, o) %}
 {% if o.help %}<small id="help-{{ key }}">{{ o.help }}</small>{% endif %}
 {% if key in errors %}<small class="error" id="error-{{ key }}">{{ errors[key] }}</small>{% endif %}
@@ -20,6 +20,10 @@
 {% elif o.kind == "usd" %}
 <label for="{{ key }}">{{ o.label }}</label>
 <input id="{{ key }}" name="{{ key }}" inputmode="decimal" required maxlength="12" size="8" value="{{ values[key] }}"{{ described(key, o) }}>
+{% elif o.kind == "longtext" %}
+<label for="{{ key }}">{{ o.label }}</label>
+<textarea id="{{ key }}" name="{{ key }}" rows="8" maxlength="{{ o.high }}"{{ described(key, o) }}>
+{{ values[key] }}</textarea>
 {% else %}
 <label for="{{ key }}">{{ o.label }}</label>
 <input id="{{ key }}" name="{{ key }}" maxlength="{{ o.high or 42 }}" size="44" value="{{ values[key] }}"{{ described(key, o) }}>

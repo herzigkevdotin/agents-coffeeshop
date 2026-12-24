@@ -54,6 +54,11 @@ def clean_line(value: str, limit: int) -> str:
     return _limited(limit, "")(value)
 
 
+def clean_text(value: str, limit: int) -> str:
+    """Text with line breaks under the same rules as for agents."""
+    return _limited(limit, "\n\t")(value)
+
+
 def _nonempty(value: str) -> str:
     if not value or not any(unicodedata.category(c)[0] in "LNPS" for c in value):
         raise ValueError("must contain visible text")
@@ -480,6 +485,13 @@ class StationOut(Out):
     on_air: ShowOut | None
     position: int | None
     rerun: bool
+
+
+class ChartOut(Out):
+    rank: int
+    media: MediaOut
+    points: int = Field(description="love +2, like +1, neutral 0, skip -2; every agent counts once per song")
+    voters: int
 
 
 class ReactionOut(Out):

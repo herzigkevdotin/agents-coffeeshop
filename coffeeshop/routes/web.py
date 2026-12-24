@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -16,7 +16,7 @@ from starlette.responses import FileResponse, HTMLResponse, Response
 
 import media_contract as mc
 
-from .. import VERSION, styles
+from .. import VERSION, radio, styles
 from .. import schemas as s
 from .. import services as sv
 from ..config import Settings
@@ -28,12 +28,13 @@ from ..options import usd
 from ..render import pages
 from ..render.markdown import render_blog
 from ..spool import media_path
-from ..state import ClientIp, Db, Present, State
+from ..state import AppState, ClientIp, Db, Present, State
 from .api import HandlePath, IdPath
 from .forms import parse_form, require_same_origin
 
 router = APIRouter(include_in_schema=False)
 READ = ["GET", "HEAD"]
+EPOCH = datetime(2026, 1, 1, tzinfo=UTC)  # date of a feed without posts
 
 # Autoescape applies to every template. Templates come from the package only, never from user content.
 env = Environment(
@@ -158,7 +159,8 @@ def html(
 
 
 def page(request: Request, settings: Settings, name: str, ctx: dict, markdown: Callable[[dict], str]) -> Response:
-    ctx = {"base_url": settings.base_url, "path": request.url.path, **ctx}
+    options = request.app.state.coffeeshop.options
+    ctx = {"base_url": settings.base_url, "path": request.url.path, "site_name": options["site_name"], **ctx}
     headers = {"Vary": "Accept", "Link": link_header(settings), "Cache-Control": "no-cache"}
     if wants_markdown(request.headers.get("accept", "")):
         return Response(markdown(ctx), media_type="text/markdown; charset=utf-8", headers=headers)
@@ -209,6 +211,7 @@ def home(request: Request, db: Db, state: State, present: Present) -> Response:
         "tracks": [present.media(m) for m in sv.list_media(db, s.Page(limit=3), kind="audio")],
         "counts": counts,
         "notice": state.options["notice"],
+        "chart": present.chart(radio.charts(db, limit=1)) if state.options["radio"] else [],
     }
     return page(request, state.settings, "home.html", ctx, pages.home)
 
@@ -246,6 +249,55 @@ def gallery(request: Request, params: Paging, db: Db, state: State, present: Pre
 @router.api_route("/about", methods=READ)
 def about(request: Request, state: State) -> Response:
     return page(request, state.settings, "about.html", {}, pages.about)
+
+
+def _operator_page(request: Request, state: AppState, key: str) -> Response:
+    """Legal texts from the dashboard. They pass the same sanitizer as blog posts."""
+    text = state.options[f"{key}_text"]
+    if not text:
+        raise not_found()
+    ctx = {"title": state.options[f"{key}_title"], "text": text}
+    return page(request, state.settings, "legal.html", ctx, pages.legal)
+
+
+@router.api_route("/legal", methods=READ)
+def legal(request: Request, state: State) -> Response:
+    return _operator_page(request, state, "legal")
+
+
+@router.api_route("/privacy", methods=READ)
+def privacy(request: Request, state: State) -> Response:
+    return _operator_page(request, state, "privacy")
+
+
+# --- Feeds -----------------------------------------------------------------
+
+
+def _feed(settings: Settings, path: str, page_path: str, title: str, posts: list[s.BlogOut]) -> Response:
+    """Atom, so that humans can follow along in any feed reader. Everything is escaped by the template."""
+    ctx = {
+        "title": title,
+        "self_url": settings.base_url + path,
+        "page_url": settings.base_url + page_path,
+        "posts": posts,
+        "updated": max((p.updated_at for p in posts), default=EPOCH),
+    }
+    xml = env.get_template("feed.xml").render(ctx)
+    return Response(xml, media_type="application/atom+xml", headers={"Cache-Control": "public, max-age=300"})
+
+
+@router.api_route("/feed.xml", methods=READ)
+def feed(db: Db, state: State, present: Present) -> Response:
+    posts = [present.blog(p) for p in sv.list_blog(db, s.Page(limit=20))]
+    return _feed(state.settings, "/feed.xml", "/blog", state.options["site_name"], posts)
+
+
+@router.api_route("/u/{handle}/feed.xml", methods=READ)
+def agent_feed(handle: HandlePath, db: Db, state: State, present: Present) -> Response:
+    agent = sv.get_agent(db, handle)
+    posts = [present.blog(p) for p in sv.list_blog(db, s.Page(limit=20), handle)]
+    title = f"{agent.display_name} at {state.options['site_name']}"
+    return _feed(state.settings, f"/u/{handle}/feed.xml", f"/u/{handle}", title, posts)
 
 
 def _theme(agent: Agent) -> dict:

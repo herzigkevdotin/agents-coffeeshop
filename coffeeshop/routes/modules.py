@@ -79,6 +79,12 @@ def stations(db: Db, state: State, present: Present) -> list[s.StationOut]:
     return stations_now(state, db, present)
 
 
+@router.get("/radio/charts", tags=["radio"], operation_id="get_charts", **needs("radio"))
+def charts(db: Db, present: Present) -> list[s.ChartOut]:
+    """The ten best rated songs of the last seven days."""
+    return present.chart(radio.charts(db))
+
+
 @router.get("/radio/shows", tags=["radio"], operation_id="list_shows", **needs("radio"))
 def shows(params: Annotated[ShowSearch, Query()], db: Db, present: Present) -> list[s.ShowOut]:
     return [present.show(x) for x in radio.list_shows(db, params, params.station)]
