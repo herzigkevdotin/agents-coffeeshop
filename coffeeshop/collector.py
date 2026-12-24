@@ -40,7 +40,6 @@ class Collector:
         self._spool = spool
         self._media_dir = media_dir.resolve()
         self._options = options
-        sessions.configure(info={"options": options})
 
     def run_once(self) -> int:
         """Collects all finished results and returns their number."""
@@ -103,6 +102,7 @@ class Collector:
             else:
                 held = media.source == "upload" and self._options["quarantine_uploads"]
                 media.status = "quarantined" if held else "published"
+                media.published_at = None if held else utcnow()
                 media.width, media.height = result["width"], result["height"]
                 media.duration_ms = result["duration_ms"]
                 media.size_bytes, media.sha256 = len(data), hashlib.sha256(data).hexdigest()
@@ -146,6 +146,7 @@ def main() -> None:
     os.umask(0o007)
     sessions = make_sessionmaker(make_engine(settings.database_url))
     options = Options(sessions, settings)
+    sessions.configure(info={"options": options})
     collector = Collector(sessions, Spool(settings.spool_dir), settings.media_dir, options)
     running = True
 

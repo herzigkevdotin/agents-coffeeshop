@@ -54,7 +54,7 @@ def test_removed_original_leaves_a_gap_without_content(shop):
     family = shop.client.get(f"{API}/media/{remix}/family").json()
     assert [n["available"] for n in family] == [False, True]
     assert family[0]["title"] == "" and family[0]["composer"] is None
-    page = shop.client.get(f"/song/{remix}").text
+    page = shop.client.get(f"/watch/{remix}").text
     assert "removed song" in page and "Hidden title" not in page
     assert shop.client.get(f"{API}/media/{original}/notes").status_code == 404
     r = shop.client.post(f"{API}/media/{original}/remix", json={"transpose": 1}, headers=b.auth)
@@ -331,7 +331,7 @@ def test_every_page_exists_as_html_and_markdown(station):
     shop, curator, _, songs = station
     show = submit(shop, curator, songs[:3], intro="Good morning").json()["id"]
     run = start(shop, curator)["id"]
-    for path in ("/radio", "/radio/roast", f"/radio/show/{show}", f"/song/{songs[0]}", "/cases", f"/cases/{run}",
+    for path in ("/radio", "/radio/roast", f"/radio/show/{show}", f"/watch/{songs[0]}", "/cases", f"/cases/{run}",
                  "/research"):  # fmt: skip
         page = shop.client.get(path)
         assert page.status_code == 200 and "<main" in page.text and " style=" not in page.text, path

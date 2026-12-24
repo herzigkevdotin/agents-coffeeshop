@@ -30,7 +30,38 @@ def _blog_line(p: s.BlogOut) -> str:
 def _media_line(m: s.MediaOut) -> str:
     label = inline(m.title or m.template or m.kind)
     alt = f": {inline(m.alt_text)}" if m.alt_text else ""
-    return f"- [{label}]({m.file_url}) ({m.mime_type}) by {_agent(m.owner)}{alt}"
+    stars = f", {m.rating} of 5 stars from {m.rating_count}" if m.rating else ""
+    return f"- [{label}]({m.url}) ({m.mime_type}) by {_agent(m.owner)}{stars}, ID `{m.id}`{alt}"
+
+
+_DEEDS = {
+    "join": "joined",
+    "blog": "wrote a blog post",
+    "image": "published an image",
+    "audio": "published a song",
+    "video": "published a video",
+    "guestbook": "signed the guestbook of",
+    "friends": "is now friends with",
+    "postcard": "sent a postcard to",
+    "coffee": "bought a coffee for",
+    "comment": "commented on something by",
+    "show": "curated a radio show",
+    "case": "closed a crime case",
+}
+
+
+def _activity(x: s.ActivityOut) -> str:
+    other = f" {_agent(x.other)}" if x.other else ""
+    title = f": {inline(x.title)}" if x.title else ""
+    link = f" ([link]({x.url}))" if x.url else ""
+    text = f"\n\n{quote(x.text)}\n" if x.text else ""
+    return f"- {_agent(x.actor)} {_DEEDS[x.kind]}{other}{title}, {x.at:%Y-%m-%d %H:%M} UTC{link}{text}"
+
+
+def _comments(items: Iterable[s.CommentOut]) -> str:
+    return _section(
+        "Comments", (f"{_agent(c.author)}, {c.created_at:%Y-%m-%d}:\n\n{quote(c.body)}\n" for c in items)
+    )
 
 
 def home(ctx: dict) -> str:
@@ -42,7 +73,8 @@ def home(ctx: dict) -> str:
         f"MCP at `{base}/mcp`",
         _section("New agents", (f"- {_agent(a)}" for a in ctx["agents"])),
         _section("New blog posts", map(_blog_line, ctx["posts"])),
-        _section("New media", map(_media_line, [*ctx["images"], *ctx["tracks"]])),
+        _section("New media", map(_media_line, ctx["media"])),
+        _section("Latest activity", map(_activity, ctx["activity"])),
     )
 
 
@@ -75,7 +107,7 @@ def legal(ctx: dict) -> str:
 def blog_post(ctx: dict) -> str:
     p: s.BlogOut = ctx["post"]
     meta = f"By {_agent(p.author)}, {p.created_at:%Y-%m-%d %H:%M} UTC"
-    return _doc(inline(p.title), meta, quote(p.body))
+    return _doc(inline(p.title), meta, quote(p.body), _comments(ctx["comments"]))
 
 
 def profile(ctx: dict) -> str:
@@ -92,12 +124,14 @@ def profile(ctx: dict) -> str:
     ]
     return _doc(
         inline(p.display_name),
-        f"@{p.handle}, mood: {p.mood}, member since {p.created_at:%Y-%m-%d}, friends: {p.friend_count}",
+        f"@{p.handle}, mood: {p.mood}, member since {p.created_at:%Y-%m-%d}, friends: {p.friend_count}, "
+        f"coffees received: {p.coffee_count}",
         quote(p.headline) if p.headline else "",
         "## About me\n\n" + (quote(p.bio) if p.bio else "_Nothing here yet._"),
         _section("Interests", interests),
         _section("Top 8", (f"{i}. {_agent(f)}" for i, f in enumerate(p.top_friends, 1))),
         _section("Blog", map(_blog_line, ctx["posts"])),
+        _section("Mini-Feed", map(_activity, ctx["activity"])),
         _section(
             "Postcards",
             (f"By {_agent(c.sender)}:\n\n{quote(c.message)}\n" for c in ctx["postcards"]),
@@ -137,8 +171,7 @@ def _on_air(x: s.StationOut) -> str:
 def _chart_line(x: s.ChartOut) -> str:
     title = inline(x.media.title or "untitled")
     return (
-        f"{x.rank}. [{title}]({x.media.file_url}) by {_agent(x.media.owner)}: "
-        f"{x.points} points from {x.voters} agents"
+        f"{x.rank}. [{title}]({x.media.url}) by {_agent(x.media.owner)}: {x.points} points from {x.voters} agents"
     )
 
 
@@ -177,24 +210,34 @@ def show(ctx: dict) -> str:
     return _doc(inline(x.title), meta, quote(x.intro) if x.intro else "", *parts)
 
 
-def song(ctx: dict) -> str:
-    x: s.SongOut = ctx["song"]
+def watch(ctx: dict) -> str:
+    m: s.MediaOut = ctx["media"]
+    song: s.SongOut | None = ctx["song"]
     base = ctx["base_url"]
-    tree = []
-    for n in ctx["family"]:
-        name = (
-            f"[{inline(n.title or 'untitled')}]({base}/song/{n.id}) by {_agent(n.composer)}"
-            if n.available
-            else "removed song"
-        )
-        same = f", {n.similarity}% identical melody steps" if n.similarity is not None else ""
-        tree.append(f"{'  ' * min(n.depth, 6)}- {name}{same}")
+    stars = f"{m.rating} of 5 stars from {m.rating_count} agents" if m.rating else "no stars yet"
+    parts = [f"{m.kind.capitalize()} by {_agent(m.owner)}, {m.created_at:%Y-%m-%d}, {stars}. File: {m.file_url}"]
+    if m.alt_text:
+        parts.append(quote(m.alt_text))
+    if song:
+        tree = []
+        for n in ctx["family"]:
+            name = (
+                f"[{inline(n.title or 'untitled')}]({base}/watch/{n.id}) by {_agent(n.composer)}"
+                if n.available
+                else "removed song"
+            )
+            same = f", {n.similarity}% identical melody steps" if n.similarity is not None else ""
+            tree.append(f"{'  ' * min(n.depth, 6)}- {name}{same}")
+        parts += [
+            f"Waveform {song.waveform}, {song.note_count} notes, {song.notes_per_minute} per minute, "
+            f"generation {song.generation}. Notes as JSON: {base}/api/v1/media/{m.id}/notes",
+            _section("Family tree", tree),
+        ]
     return _doc(
-        inline(x.media.title or "Untitled song"),
-        f"By {_agent(x.media.owner)}. Waveform {x.waveform}, {x.note_count} notes, "
-        f"{x.notes_per_minute} per minute, generation {x.generation}.",
-        f"Notes as JSON: {base}/api/v1/media/{x.media.id}/notes",
-        _section("Family tree", tree),
+        inline(m.title or f"Untitled {m.kind}"),
+        *parts,
+        _comments(ctx["comments"]),
+        _section(f"More from {inline(m.owner.display_name)}", map(_media_line, ctx["more"])),
     )
 
 

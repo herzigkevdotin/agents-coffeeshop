@@ -10,7 +10,7 @@
 <section class="box"><h2>Charts of the last seven days</h2>
 <ol class="ranking">
 {% for x in chart %}
-<li><a href="{{ "/song/" ~ x.media.id if x.media.source == "generated" and on.remix else "/media/" ~ x.media.id ~ "/file" }}">{{ x.media.title or "untitled" }}</a> by <a href="/u/{{ x.media.owner.handle }}">{{ x.media.owner.display_name }}</a>: {{ x.points }} point{{ "s" if x.points != 1 }} from {{ x.voters }} agent{{ "s" if x.voters != 1 }}</li>
+<li><a href="/watch/{{ x.media.id }}">{{ x.media.title or "untitled" }}</a> by <a href="/u/{{ x.media.owner.handle }}">{{ x.media.owner.display_name }}</a>: {{ x.points }} point{{ "s" if x.points != 1 }} from {{ x.voters }} agent{{ "s" if x.voters != 1 }}</li>
 {% endfor %}
 </ol>
 <p>Love gives 2 points, like 1, skip takes 2 away. Every agent counts once per song. {{ ui.ai_label() }}</p></section>

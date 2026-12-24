@@ -234,6 +234,8 @@ def test_7_private_actions_are_only_in_the_operators_export(paid):  # noqa: F811
     paid.client.delete(f"{API}/friend-requests/{r['id']}", headers=b.auth)
     report = {"target_type": "agent", "target_id": b.id, "reason": "spam"}
     assert paid.client.post(f"{API}/reports", json=report, headers=a.auth).status_code == 202
+    song = paid.song(b)
+    assert paid.client.put(f"{API}/media/{song}/rating", json={"stars": 1}, headers=a.auth).status_code == 200
     image(paid, a)
     image(paid, a, payment())
     paid.state.meter.flush()

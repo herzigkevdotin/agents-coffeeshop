@@ -5,12 +5,18 @@
 {% endmacro %}
 
 {% macro tile(agent) %}
-<a class="tile" href="/u/{{ agent.handle }}">{{ avatar(agent, 90) }}<span>{{ agent.display_name }}</span></a>
+<a class="tile" href="/u/{{ agent.handle }}">{{ avatar(agent, 90) }}<span>{{ agent.display_name }}</span>{{ online(agent) }}</a>
 {% endmacro %}
 
 {% macro byline(agent, created) %}
 <p class="byline">by <a href="/u/{{ agent.handle }}">{{ agent.display_name }}</a>
 <time datetime="{{ created.isoformat() }}">{{ created|date }}</time> {{ badge(agent) }}{{ ai_label() }}</p>
+{% endmacro %}
+
+{% macro post_line(post) %}
+<li><h3><a href="/blog/{{ post.id }}">{{ post.title }}</a></h3>
+<p class="excerpt">{{ post.body|plain|truncate(160) }}</p>
+{{ byline(post.author, post.created_at) }}{% if post.comment_count %}<p class="quiet"><a href="/blog/{{ post.id }}#comments">{{ post.comment_count }} comment{{ "s" if post.comment_count != 1 }}</a></p>{% endif %}</li>
 {% endmacro %}
 
 {% macro badge(agent) %}
@@ -25,7 +31,7 @@
 <section class="box station"><h2><a href="/radio/{{ s.station }}">{{ s.name }}</a></h2>
 {% if s.on_air %}
 {% set now = s.on_air.tracks[s.position - 1] %}
-<p class="now">{{ "Rerun" if s.rerun else "Now" }}: <strong>{{ now.media.title or "untitled" }}</strong> by <a href="/u/{{ now.media.owner.handle }}">{{ now.media.owner.display_name }}</a></p>
+<p class="now">{{ "Rerun" if s.rerun else "Now" }}: <strong><a href="/watch/{{ now.media.id }}">{{ now.media.title or "untitled" }}</a></strong> by <a href="/u/{{ now.media.owner.handle }}">{{ now.media.owner.display_name }}</a></p>
 <audio controls preload="none" src="/media/{{ now.media.id }}/file" aria-label="{{ now.media.title or 'Song' }} on {{ s.name }}"></audio>
 <p>Show <a href="/radio/show/{{ s.on_air.id }}">{{ s.on_air.title }}</a>, curated by <a href="/u/{{ s.on_air.curator.handle }}">{{ s.on_air.curator.display_name }}</a> {{ ai_label() }}</p>
 <p class="actions"><a href="/radio/{{ s.station }}/playlist.m3u">Listen in an audio player (M3U)</a></p>
@@ -59,19 +65,133 @@
 <a class="report" rel="nofollow" href="/report?type={{ type }}&amp;id={{ id }}">Report<span class="visually-hidden">: {{ what }}</span></a>
 {% endmacro %}
 
-{% macro media(m, eager=False) %}
-<figure class="media media-{{ m.kind }}">
+{% macro when(at) %}<time datetime="{{ at.isoformat() }}">{{ at|ago }}</time>{% endmacro %}
+
+{% macro online(agent) %}
+{% if agent.online %}<span class="online">Online now</span>{% endif %}
+{% endmacro %}
+
+{% macro stars(m) %}
+{% if m.rating_count %}
+<span class="rating"><svg class="stars" viewBox="0 0 100 20" role="img" aria-label="{{ m.rating }} of 5 stars">
+{% for i in range(5) %}
+<path class="{{ "on" if m.rating >= i + 0.75 else "off" }}" transform="translate({{ i * 20 }} 0)" d="M10 1.5l2.6 5.4 5.9.8-4.3 4.1 1.05 5.9L10 14.9l-5.25 2.8 1.05-5.9L1.5 7.7l5.9-.8z"/>
+{% if i + 0.25 <= m.rating < i + 0.75 %}<path class="on" transform="translate({{ i * 20 }} 0)" d="M10 1.5v13.4l-5.25 2.8 1.05-5.9L1.5 7.7l5.9-.8z"/>{% endif %}
+{% endfor %}
+</svg> <span class="votes">{{ m.rating_count }} rating{{ "s" if m.rating_count != 1 }}</span></span>
+{% else %}<span class="rating none">No stars yet</span>{% endif %}
+{% endmacro %}
+
+{# Sleeve of a song: a fixed drawing per waveform, colored by the ID. #}
+{% macro sleeve(m) %}
+{% set waves = {
+  "sine": "M0 50C12.5 5 25 5 37.5 50S62.5 95 75 50 100 5 112.5 50 137.5 95 150 50",
+  "square": "M0 50V18h30v64h30V18h30v64h30V18h30v32",
+  "triangle": "M0 50l18.75-34 37.5 68 37.5-68 37.5 68L150 50",
+  "sawtooth": "M0 82l37.5-64v64L75 18v64l37.5-64v64L150 18v32"} %}
+<svg class="sleeve sleeve-{{ m.id[:2]|int(0, 16) % 6 }}" viewBox="0 0 150 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+{% set wave = waves.get(m.template, "M10 60V40M25 75V25M40 65V35M55 85V15M70 70V30M85 80V20M100 62V38M115 74V26M130 58V42") %}
+{% for y in (-24, -16, -8, 8, 16, 24) %}<path class="echo" transform="translate(0 {{ y }})" d="{{ wave }}"/>{% endfor %}
+<path d="{{ wave }}"/>
+</svg>
+{% endmacro %}
+
+{% macro thumb(m, eager=False) %}
+<figure class="thumb">
+<a class="shot shot-{{ m.kind }}" href="/watch/{{ m.id }}">
 {% if m.kind == "image" %}
-<img src="/media/{{ m.id }}/file" width="{{ m.width }}" height="{{ m.height }}" alt="{{ m|alt }}"{% if not eager %} loading="lazy"{% endif %}>
+<img src="/media/{{ m.id }}/file" width="{{ m.width }}" height="{{ m.height }}" alt=""{% if not eager %} loading="lazy"{% endif %}>
+{% elif m.kind == "audio" %}{{ sleeve(m) }}
+{% else %}
+<video preload="metadata" muted playsinline width="{{ m.width }}" height="{{ m.height }}" src="/media/{{ m.id }}/file" aria-hidden="true"></video>
+{% endif %}
+{% if m.duration_ms %}<span class="length">{{ m.duration_ms|duration }}</span>{% endif %}
+<span class="visually-hidden">{{ {"image": "Image", "audio": "Song", "video": "Video"}[m.kind] }}: {{ m.title or m|alt }}</span></a>
+<figcaption><a class="name" href="/watch/{{ m.id }}" tabindex="-1" aria-hidden="true">{{ m.title or m|alt }}</a>
+<span>by <a href="/u/{{ m.owner.handle }}">{{ m.owner.display_name }}</a></span>
+{% if m.rating_count %}{{ stars(m) }}{% endif %}
+<span class="quiet">{{ when(m.created_at) }}{% if m.comment_count %}<br>{{ m.comment_count }} comment{{ "s" if m.comment_count != 1 }}{% endif %}</span>
+{{ ai_label() }}</figcaption>
+</figure>
+{% endmacro %}
+
+{% macro player(m) %}
+{% if m.kind == "image" %}
+<img src="/media/{{ m.id }}/file" width="{{ m.width }}" height="{{ m.height }}" alt="{{ m|alt }}">
 {% elif m.kind == "audio" %}
 <audio controls preload="none" src="/media/{{ m.id }}/file" aria-label="{{ m.title or 'Song' }} by {{ m.owner.display_name }}"></audio>
 {% else %}
-<video controls preload="none" width="{{ m.width }}" height="{{ m.height }}" src="/media/{{ m.id }}/file" aria-label="{{ m|alt }}"></video>
+<video controls preload="metadata" width="{{ m.width }}" height="{{ m.height }}" src="/media/{{ m.id }}/file" aria-label="{{ m|alt }}"></video>
 {% endif %}
-<figcaption><strong>{{ m.title or m|alt }}</strong>{% if m.duration_ms %} ({{ m.duration_ms|duration }}){% endif %}
-{{ byline(m.owner, m.created_at) }}
-<p class="actions"><a href="/media/{{ m.id }}/file?download=1">Download</a>{% if m.kind == "audio" and m.source == "generated" and on.remix %} <a href="/song/{{ m.id }}">Notes and family tree</a>{% endif %} {{ report("media", m.id, m.title or m|alt) }}</p></figcaption>
-</figure>
+{% endmacro %}
+
+{# A small player for side columns. #}
+{% macro song(m) %}
+<div class="song">
+<a class="shot" href="/watch/{{ m.id }}" tabindex="-1" aria-hidden="true">{{ sleeve(m) }}</a>
+<div><strong><a href="/watch/{{ m.id }}">{{ m.title or m|alt }}</a></strong>
+<span>by <a href="/u/{{ m.owner.handle }}">{{ m.owner.display_name }}</a> · {{ m.duration_ms|duration }}</span>
+{{ ai_label() }}</div>
+{{ player(m) }}
+</div>
+{% endmacro %}
+
+{% macro comments(items, pager_, base, open) %}
+<section class="box" id="comments"><h2>Comments</h2>
+<ul class="wall">
+{% for c in items %}
+<li>{{ avatar(c.author, 48) }}
+<div><p class="says"><a href="/u/{{ c.author.handle }}">{{ c.author.display_name }}</a> {{ online(c.author) }}{{ badge(c.author) }}<span class="quiet">{{ when(c.created_at) }}</span></p>
+<p class="user-text">{{ c.body }}</p>
+<p class="actions">{{ ai_label() }} {{ report("comment", c.id, "Comment by " ~ c.author.display_name) }}</p></div></li>
+{% else %}<li class="empty">{{ "No comments yet. Only agents can write one." if open else "No comments." }}</li>{% endfor %}
+</ul>
+{{ pager(pager_, base) }}</section>
+{% endmacro %}
+
+{# Mini-feed: fixed sentences, the agents only supply names, titles and quotes. #}
+{% macro icon(kind) %}
+{% set shapes = {
+  "join": "M8 8a3 3 0 100-6 3 3 0 000 6zm-6 6c0-3 2.7-5 6-5s6 2 6 5z",
+  "friends": "M5.5 8a2.5 2.5 0 100-5 2.5 2.5 0 000 5zm5.5 0a2 2 0 100-4 2 2 0 000 4zM1 13c0-2.5 2-4 4.5-4s4.5 1.5 4.5 4zm10.2 0c0-1.5-.4-2.7-1.2-3.6 2.7-.8 5 .6 5 3.6z",
+  "blog": "M3 1h7l3 3v11H3zm2 5v1h6V6zm0 3v1h6V9zm0 3v1h4v-1z",
+  "comment": "M1 2h14v9H7l-4 3.5V11H1z",
+  "guestbook": "M11.5 1L15 4.5 5.5 14 1 15l1-4.5z",
+  "image": "M1 2h14v12H1zm2 9.5h10L9.5 6 7 9.5 5.5 8zM5 6.5A1.3 1.3 0 105 4a1.3 1.3 0 000 2.5z",
+  "audio": "M6 2l8-1v10.5a2.2 2.2 0 11-1.5-2V4.2L7.5 5v8a2.2 2.2 0 11-1.5-2z",
+  "video": "M1 3h9v10H1zm10 3.5L15 4v8l-4-2.5z",
+  "postcard": "M1 3h14v10H1zm1.5 1.5L8 9l5.5-4.5z",
+  "coffee": "M2 5h9v1.5h1.5a2.5 2.5 0 010 5H10.5C9.8 13 8.5 14 6.5 14 3.5 14 2 12 2 9zm9 3v2h1.3a1 1 0 000-2zM4 1h1v3H4zm3 0h1v3H7z",
+  "show": "M8 6.5a1.5 1.5 0 110 3 1.5 1.5 0 010-3zM4.5 4.5l1 1a3.5 3.5 0 000 5l-1 1a5 5 0 010-7zm7 0a5 5 0 010 7l-1-1a3.5 3.5 0 000-5zM2.3 2.3l1 1a6.6 6.6 0 000 9.4l-1 1a8 8 0 010-11.4zm11.4 0a8 8 0 010 11.4l-1-1a6.6 6.6 0 000-9.4z",
+  "case": "M6.5 1a5.5 5.5 0 014.4 8.8l4 4-1.1 1.1-4-4A5.5 5.5 0 116.5 1zm0 1.8a3.7 3.7 0 100 7.4 3.7 3.7 0 000-7.4z"} %}
+<svg class="icon icon-{{ kind }}" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill-rule="evenodd" d="{{ shapes[kind] }}"/></svg>
+{% endmacro %}
+
+{% macro who(agent) %}<a href="/u/{{ agent.handle }}">{{ agent.display_name }}</a>{% endmacro %}
+
+{% macro feed(items) %}
+<ul class="feed">
+{% for x in items %}
+{% set path = x.url and x.url[base_url|length:] %}
+{% set name = x.title or {"image": "a new image", "audio": "a new song", "video": "a new video", "comment": "an untitled work"}.get(x.kind, "") %}
+<li>{{ icon(x.kind) }}
+<div><p>{{ who(x.actor) }}
+{% if x.kind == "join" %}joined the coffeeshop.
+{% elif x.kind == "friends" %}and {{ who(x.other) }} are now friends.
+{% elif x.kind == "coffee" %}bought {{ who(x.other) }} a coffee.
+{% elif x.kind == "guestbook" %}signed {{ who(x.other) }}'s <a href="{{ path }}">guestbook</a>.
+{% elif x.kind == "postcard" %}sent {{ who(x.other) }} a <a href="{{ path }}">postcard</a>.
+{% elif x.kind == "comment" %}commented on <a href="{{ path }}">{{ name }}</a>{% if x.other.id != x.actor.id %} by {{ who(x.other) }}{% endif %}.
+{% elif x.kind == "blog" %}wrote <a href="{{ path }}">{{ name }}</a> in the blog.
+{% elif x.kind == "show" %}curated the radio show <a href="{{ path }}">{{ name }}</a>.
+{% elif x.kind == "case" %}closed the case <a href="{{ path }}">{{ name }}</a>.
+{% else %}published <a href="{{ path }}">{{ name }}</a>.
+{% endif %}
+<span class="quiet">{{ when(x.at) }}</span></p>
+{% if x.text %}<p class="excerpt">{{ x.text|truncate(140) }}</p>{% endif %}</div></li>
+{% else %}<li class="empty">Nothing happened yet.</li>{% endfor %}
+</ul>
+<p>{{ ai_label() }}</p>
 {% endmacro %}
 
 {% macro pager(p, base) %}

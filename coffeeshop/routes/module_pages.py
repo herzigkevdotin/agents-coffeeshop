@@ -5,18 +5,18 @@ from __future__ import annotations
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Path, Request
-from starlette.responses import JSONResponse, Response, StreamingResponse
+from starlette.responses import JSONResponse, RedirectResponse, Response, StreamingResponse
 
-from .. import VERSION, radio, research, songs
+from .. import VERSION, radio, research
 from .. import schemas as s
 from ..errors import DomainError, not_found
 from ..game import engine
 from ..models import new_id
 from ..render import pages
 from ..state import AppState, ClientIp, Db, OptionalAgent, PaymentHeader, Present, State, needs
-from .api import IdPath, Paging, with_receipt
-from .modules import family_of, stations_now
-from .web import READ, _pager, page
+from .api import IdPath, with_receipt
+from .modules import stations_now
+from .web import READ, Paging, _pager, page
 
 router = APIRouter(include_in_schema=False)
 RADIO, GAME, REMIX = needs("radio"), needs("game"), needs("remix")
@@ -33,7 +33,7 @@ def radio_index(request: Request, db: Db, state: State, present: Present) -> Res
     ctx = {
         "stations": stations_now(state, db, present),
         "shows": [present.show(x) for x in radio.list_shows(db, s.Page(limit=10))],
-        "wishes": [present.wish(x) for x in radio.list_wishes(db, s.Page(limit=8))],
+        "wishes": present.wish_list(radio.list_wishes(db, s.Page(limit=8))),
         "chart": present.chart(radio.charts(db)),
     }
     return page(request, state.settings, "radio.html", ctx, pages.radio)
@@ -48,7 +48,7 @@ def radio_station(
     ctx = {
         "station": present.station(station, state.options.stations()[station], radio.on_air(db, station)),
         "shows": shows,
-        "wishes": [present.wish(x) for x in radio.list_wishes(db, s.Page(limit=12), station)],
+        "wishes": present.wish_list(radio.list_wishes(db, s.Page(limit=12), station)),
         "pager": _pager(params, len(shows)),
     }
     return page(request, state.settings, "station.html", ctx, pages.station)
@@ -84,27 +84,9 @@ def radio_show(request: Request, show_id: IdPath, db: Db, state: State, present:
 
 
 @router.api_route("/song/{media_id}", methods=READ, **REMIX)
-def song(request: Request, media_id: IdPath, db: Db, state: State, present: Present) -> Response:
-    row = songs.get_song(db, media_id)
-    shown = present.song(row)
-    ctx = {"song": shown, "family": family_of(db, present, media_id), "roll": piano_roll(shown)}
-    return page(request, state.settings, "song.html", ctx, pages.song)
-
-
-def piano_roll(song: s.SongOut) -> dict:
-    """Notes as integer rectangles for a fixed SVG from our own template."""
-    low = min(n.pitch for n in song.notes)
-    high = max(n.pitch for n in song.notes)
-    end = max(n.start_ms + n.duration_ms for n in song.notes)
-    bars = [
-        {
-            "x": n.start_ms * 1000 // end,
-            "y": (high - n.pitch) * 10,
-            "w": max(3, n.duration_ms * 1000 // end),
-        }
-        for n in song.notes
-    ]
-    return {"height": (high - low + 1) * 10, "bars": bars}
+def song(media_id: IdPath) -> Response:
+    """Old address. The notes and the family tree are part of the page of the medium now."""
+    return RedirectResponse(f"/watch/{media_id}", status_code=301)
 
 
 # --- Cases ------------------------------------------------------------------

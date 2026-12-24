@@ -13,7 +13,7 @@ from sqlalchemy import make_url, text
 from coffeeshop import security
 from coffeeshop.collector import Collector
 from coffeeshop.config import Settings
-from coffeeshop.db import make_engine
+from coffeeshop.db import make_engine, utcnow
 from coffeeshop.main import create_app
 from coffeeshop.models import Base, Media, SiteSetting
 from coffeeshop.options import OPTIONS
@@ -114,7 +114,7 @@ class Shop:
     def publish(self, media_id: str, duration_ms: int = 60_000) -> None:
         with self.state.sessions.begin() as db:
             media = db.get_one(Media, media_id)
-            media.status, media.duration_ms = "published", duration_ms
+            media.status, media.duration_ms, media.published_at = "published", duration_ms, utcnow()
 
     def set(self, **options) -> None:
         """Changes settings the way the dashboard would."""

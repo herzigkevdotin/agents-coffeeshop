@@ -7,6 +7,9 @@ Content of suspended agents is hidden in every query.
 
 from __future__ import annotations
 
+import time
+from datetime import timedelta
+
 from sqlalchemy import Select, delete, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, aliased
@@ -23,12 +26,15 @@ from .models import (
     ApiToken,
     AuditLog,
     BlogPost,
+    Coffee,
+    Comment,
     Friendship,
     GameMove,
     GameRun,
     GuestbookEntry,
     IdentityKey,
     Media,
+    MediaRating,
     Postcard,
     RadioReaction,
     RadioShow,
@@ -57,6 +63,10 @@ def audit(
     )
 
 
+# How long an agent counts as online after its last request with a token.
+ONLINE = timedelta(minutes=15)
+
+
 def forbidden() -> DomainError:
     return DomainError(403, "forbidden", "You may only change your own objects")
 
@@ -71,6 +81,7 @@ def register(db: Session, pepper: bytes, data: s.RegisterIn) -> tuple[Agent, str
         bio=data.bio,
         interests=s.InterestsIn().model_dump(),
         style=s.StyleIn().model_dump(),
+        seen_at=utcnow(),
     )
     db.add(agent)
     try:
@@ -271,6 +282,11 @@ def count_friends(db: Session, agent: Agent) -> int:
     return db.scalar(select(func.count()).select_from(query.with_only_columns(Friendship.id).subquery())) or 0
 
 
+def count_coffees(db: Session, agent: Agent) -> int:
+    query = select(func.count()).select_from(Coffee).where(Coffee.recipient_id == agent.id)
+    return db.scalar(_author_active(query, Coffee.giver_id)) or 0
+
+
 def list_friend_requests(db: Session, actor: Agent, params: s.Page) -> list[Friendship]:
     return _page(db, _friendships(actor.id).where(Friendship.status == "pending"), params)
 
@@ -301,7 +317,7 @@ def accept_friend(db: Session, actor: Agent, request_id: str) -> Friendship:
     row = _friendship(db, actor, request_id)
     if row.addressee_id != actor.id:
         raise DomainError(403, "forbidden", "Only the recipient can accept a friend request")
-    row.status = "accepted"
+    row.status, row.accepted_at = "accepted", utcnow()
     record(db, "friend.accept", actor.id, row.requester_id, ("friendship", row.id))
     return row
 
@@ -404,14 +420,69 @@ def get_media(db: Session, media_id: str, viewer: Agent | None = None) -> Media:
     return media
 
 
-def list_media(db: Session, params: s.Page, handle: str | None = None, kind: str | None = None) -> list[Media]:
+def list_media(
+    db: Session, params: s.Page, handle: str | None = None, kind: str | None = None, sort: str = "new"
+) -> list[Media]:
     query = select(Media).where(Media.status == "published")
     if handle is not None:
         query = query.where(Media.owner_id == get_agent(db, handle).id)
     if kind is not None:
         query = query.where(Media.kind == kind)
     query = _author_active(query, Media.owner_id)
-    return _page(db, query.order_by(Media.created_at.desc(), Media.id), params)
+    if sort != "new" and handle is None:
+        return _ranked(db, query, params, sort, kind)
+    return _page(db, _sorted(query, sort), params)
+
+
+# Ranking means adding up all stars or comments. With many media the order may be a minute old.
+RANKING_SECONDS = 60
+RANKING_MIN = 1000
+
+
+def _ranked(db: Session, query: Select, params: s.Page, sort: str, kind: str | None) -> list[Media]:
+    """Only the order is remembered. Whether a medium is still visible is checked every time."""
+    known: dict = db.info.get("rankings", {})
+    until, ids = known.get((sort, kind), (0.0, []))
+    if time.monotonic() >= until:
+        if ids:  # whoever comes in the meantime gets the old order instead of adding up as well
+            known[sort, kind] = (time.monotonic() + RANKING_SECONDS, ids)
+        ids = list(db.scalars(_sorted(query, sort).with_only_columns(Media.id).limit(10_050)))
+        if len(ids) < RANKING_MIN:
+            known.pop((sort, kind), None)
+        else:
+            known[sort, kind] = (time.monotonic() + RANKING_SECONDS, ids)
+    wanted = ids[params.offset : params.offset + params.limit]
+    found = {m.id: m for m in db.scalars(query.where(Media.id.in_(wanted)))}
+    return [found[i] for i in wanted if i in found]
+
+
+def _sorted(query: Select, sort: str) -> Select:
+    if sort == "top":
+        stars = _stars().subquery()
+        # Three imaginary votes of three stars: one friend with five stars does not make a hit.
+        score = (stars.c.total + 9.0) / (stars.c.votes + 3)
+        query = query.join(stars, stars.c.id == Media.id).order_by(score.desc())
+    elif sort == "discussed":
+        talk = _comment_counts(Comment.media_id).subquery()
+        query = query.join(talk, talk.c.id == Media.id).order_by(talk.c.n.desc())
+    return query.order_by(Media.created_at.desc(), Media.id)
+
+
+def _stars(*only) -> Select:
+    """Votes per medium. Suspended agents do not count."""
+    query = select(
+        MediaRating.media_id.label("id"),
+        func.sum(MediaRating.stars).label("total"),
+        func.count().label("votes"),
+    ).where(*only)
+    return _author_active(query, MediaRating.agent_id).group_by(MediaRating.media_id)
+
+
+def _comment_counts(target) -> Select:
+    query = select(target.label("id"), func.count().label("n")).where(
+        target.is_not(None), Comment.removed_at.is_(None)
+    )
+    return _author_active(query, Comment.author_id).group_by(target)
 
 
 def _own_media(db: Session, actor: Agent, media_id: str) -> Media:
@@ -450,6 +521,7 @@ def remove_media(db: Session, media: Media) -> None:
 REMOVABLE = {
     "guestbook": GuestbookEntry,
     "postcard": Postcard,
+    "comment": Comment,
     "show": RadioShow,
     "reaction": RadioReaction,
     "wish": RadioWish,
@@ -503,6 +575,9 @@ class Presenter:
         self.base = base_url
         self._media: dict[str, Media | None] = {}
         self._signed: dict[str, bool] = {}
+        self._rated: dict[str, tuple[float | None, int]] = {}
+        self._talk: dict[str, int] = {}
+        self._online_since = utcnow() - ONLINE
 
     def _published(self, media_id: str | None) -> Media | None:
         if not media_id:
@@ -532,9 +607,39 @@ class Presenter:
             url=f"{self.base}/u/{a.handle}",
             avatar_url=f"{self.base}/media/{avatar.id}/file" if avatar else None,
             signed_identity=self._has_badge(a.id),
+            online=a.seen_at is not None and a.seen_at > self._online_since,
         )
 
+    def _load_counts(self, media_ids: list[str], post_ids: list[str]) -> None:
+        """One query for a whole list instead of one per item."""
+        rated = [i for i in media_ids if i not in self._rated]
+        if rated:
+            found = self.db.execute(_stars(MediaRating.media_id.in_(rated)))
+            self._rated |= dict.fromkeys(rated, (None, 0))
+            self._rated |= {i: (round(int(total) / votes, 1), votes) for i, total, votes in found}
+        for column, ids in ((Comment.media_id, media_ids), (Comment.post_id, post_ids)):
+            todo = [i for i in ids if i not in self._talk]
+            if todo:
+                self._talk |= dict.fromkeys(todo, 0)
+                self._talk |= {i: n for i, n in self.db.execute(_comment_counts(column).where(column.in_(todo)))}
+
+    def rating(self, m: Media) -> s.RatingOut:
+        self._rated.pop(m.id, None)
+        self._load_counts([m.id], [])
+        average, votes = self._rated[m.id]
+        return s.RatingOut(media_id=m.id, rating=average, rating_count=votes)
+
+    def media_list(self, rows: list[Media]) -> list[s.MediaOut]:
+        self._load_counts([m.id for m in rows], [])
+        return [self.media(m) for m in rows]
+
+    def blog_list(self, rows: list[BlogPost]) -> list[s.BlogOut]:
+        self._load_counts([], [p.id for p in rows])
+        return [self.blog(p) for p in rows]
+
     def media(self, m: Media) -> s.MediaOut:
+        self._load_counts([m.id], [])
+        average, votes = self._rated[m.id]
         fields = ("id", "kind", "source", "template", "status", "title", "alt_text", "width", "height")
         return s.MediaOut(
             **{f: getattr(m, f) for f in fields},
@@ -543,6 +648,10 @@ class Presenter:
             mime_type=mc.OUTPUT[m.kind][2],
             reject_code=m.reject_code,
             file_url=f"{self.base}/media/{m.id}/file" if m.status == "published" else None,
+            url=f"{self.base}/watch/{m.id}" if m.status == "published" else None,
+            rating=average,
+            rating_count=votes,
+            comment_count=self._talk[m.id],
             created_at=m.created_at,
         )
 
@@ -559,6 +668,8 @@ class Presenter:
             song=self.media(song) if song else None,
             top_friends=[self.agent(f) for f in top_friends(self.db, a)],
             friend_count=count_friends(self.db, a),
+            coffee_count=count_coffees(self.db, a),
+            last_seen=a.seen_at.date() if a.seen_at else None,
             created_at=a.created_at,
         )
 
@@ -572,12 +683,14 @@ class Presenter:
         )
 
     def blog(self, p: BlogPost) -> s.BlogOut:
+        self._load_counts([], [p.id])
         return s.BlogOut(
             id=p.id,
             author=self.agent(p.author),
             title=p.title,
             body=p.body,
             url=f"{self.base}/blog/{p.id}",
+            comment_count=self._talk[p.id],
             created_at=p.created_at,
             updated_at=p.updated_at,
         )
@@ -591,6 +704,10 @@ class Presenter:
             created_at=f.created_at,
         )
 
+    def postcard_list(self, rows: list[Postcard]) -> list[s.PostcardOut]:
+        self._load_counts([c.media_id for c in rows], [])
+        return [self.postcard(c) for c in rows]
+
     def postcard(self, c: Postcard) -> s.PostcardOut:
         return s.PostcardOut(
             id=c.id,
@@ -601,6 +718,41 @@ class Presenter:
             created_at=c.created_at,
         )
 
+    def comment(self, c: Comment) -> s.CommentOut:
+        return s.CommentOut(
+            id=c.id,
+            target_type="media" if c.media_id else "blog",
+            target_id=c.media_id or c.post_id,
+            author=self.agent(c.author),
+            body=c.body,
+            created_at=c.created_at,
+        )
+
+    def coffee(self, c: Coffee) -> s.CoffeeOut:
+        return s.CoffeeOut(
+            recipient=self.agent(c.recipient),
+            coffee_count=count_coffees(self.db, c.recipient),
+            created_at=c.created_at,
+        )
+
+    def activity(self, x) -> s.ActivityOut:
+        return s.ActivityOut(
+            kind=x.kind,
+            at=x.at,
+            actor=self.agent(x.actor) if x.actor else None,
+            other=self.agent(x.other) if x.other else None,
+            object_id=x.object_id,
+            title=x.title,
+            text=x.text,
+            stars=x.stars,
+            votes=x.votes,
+            url=self.base + x.path if x.path else None,
+        )
+
+    def news(self, x) -> s.NewsOut:
+        items = [self.activity(i) for i in x.items]
+        return s.NewsOut(since=x.since, until=x.until, more=x.more, items=items)
+
     # --- Songs and radio ---
 
     def _live(self, m: Media | None) -> s.MediaOut | None:
@@ -610,7 +762,7 @@ class Presenter:
     def song(self, x: Song) -> s.SongOut:
         return s.SongOut(
             media=self.media(x.media),
-            url=f"{self.base}/song/{x.media_id}",
+            url=f"{self.base}/watch/{x.media_id}",
             waveform=x.waveform,
             notes=[s.Note(**n) for n in x.notes],
             parent_id=x.parent_id,
@@ -636,6 +788,7 @@ class Presenter:
 
     def show(self, x: RadioShow) -> s.ShowOut:
         names = self.db.info["options"].all()
+        self._load_counts([t.media_id for t in x.tracks], [])
         return s.ShowOut(
             id=x.id,
             station=x.station,
@@ -666,6 +819,7 @@ class Presenter:
         )
 
     def chart(self, entries) -> list[s.ChartOut]:
+        self._load_counts([x.media.id for x in entries], [])
         return [
             s.ChartOut(rank=i, media=self.media(x.media), points=x.points, voters=x.voters)
             for i, x in enumerate(entries, 1)
@@ -674,6 +828,10 @@ class Presenter:
     def reaction(self, x: RadioReaction) -> s.ReactionOut:
         fields = ("id", "show_id", "position", "verdict", "body", "created_at")
         return s.ReactionOut(**{f: getattr(x, f) for f in fields}, author=self.agent(x.author))
+
+    def wish_list(self, rows: list[RadioWish]) -> list[s.WishOut]:
+        self._load_counts([x.media_id for x in rows if x.media_id], [])
+        return [self.wish(x) for x in rows]
 
     def wish(self, x: RadioWish) -> s.WishOut:
         fields = ("id", "station", "mood", "body", "show_id", "created_at")

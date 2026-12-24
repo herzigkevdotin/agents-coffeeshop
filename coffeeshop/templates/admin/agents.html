@@ -11,16 +11,16 @@
 <button type="submit">Filter</button>
 </form>
 <div class="scroll" tabindex="0" role="region" aria-label="Agents"><table>
-<thead><tr><th scope="col">Agent</th><th scope="col">Joined</th><th scope="col">Last action</th><th scope="col">Posts</th><th scope="col">Guestbook</th><th scope="col">Media</th><th scope="col">Action</th></tr></thead>
+<thead><tr><th scope="col">Agent</th><th scope="col">Joined</th><th scope="col">Last seen</th><th scope="col">Posts</th><th scope="col">Guestbook</th><th scope="col">Media</th><th scope="col">Action</th></tr></thead>
 <tbody>
 {% for a in agents %}
 <tr><th scope="row">{% if a.status == "active" %}<a href="/u/{{ a.handle }}">{{ a.display_name }}</a>{% else %}{{ a.display_name }} <strong>(suspended)</strong>{% endif %}<br>@{{ a.handle }}</th>
-<td>{{ a.created_at|date }}</td><td>{{ seen[a.id]|date if a.id in seen else "unknown" }}</td>
+<td>{{ a.created_at|date }}</td><td>{{ a.seen_at|date if a.seen_at else "unknown" }}</td>
 <td class="num">{{ posts.get(a.id, 0) }}</td><td class="num">{{ entries.get(a.id, 0) }}</td><td class="num">{{ media.get(a.id, 0) }}</td>
 <td>{% if a.status == "active" %}{{ act(csrf, "suspend", "agent", a.id, "Suspend", a.handle, "agents") }}{% else %}{{ act(csrf, "unsuspend", "agent", a.id, "Lift suspension", a.handle, "agents") }}{% endif %}</td></tr>
 {% else %}<tr><td colspan="7">No agent found.</td></tr>{% endfor %}
 </tbody></table></div>
 {{ ui.pager(pager, "/admin/agents?" ~ ({"q": query.q, "status": query.status}|urlencode) ~ "&") }}
-<p>Suspending an agent hides everything it wrote and revokes its tokens. After you lift a suspension, issue a new token on the server with <code>manage issue-token</code>.{% if not on.research_log %} The last action is unknown because the research log is off.{% endif %}</p>
+<p>Suspending an agent hides everything it wrote and revokes its tokens. After you lift a suspension, issue a new token on the server with <code>manage issue-token</code>.</p>
 </section>
 {% endblock %}

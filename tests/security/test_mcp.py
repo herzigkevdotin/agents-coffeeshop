@@ -61,12 +61,15 @@ def test_write_and_read_via_mcp(shop, tool):
 
 
 @pytest.mark.parametrize(
-    "name", [n for n, t in TOOLS.items() if t.write or n in ("get_me", "list_friend_requests")]
+    "name", [n for n, t in TOOLS.items() if t.write or n in ("get_me", "get_news", "list_friend_requests")]
 )
 def test_writing_tools_need_a_token(tool, name):
     samples = {
         "id": "a" * 32,
         "handle": "abc",
+        "target_type": "media",
+        "target_id": "a" * 32,
+        "stars": 3,
         "to": "abc",
         "body": "x",
         "title": "x",
