@@ -15,10 +15,12 @@ import pytest
 import yaml
 
 import media_contract as mc
+from media_worker import isolation
 from tests.fixtures import media as m
 
 ROOT = Path(__file__).resolve().parents[2]
 COMPOSE = yaml.safe_load((ROOT / "docker-compose.yml").read_text())
+GVISOR = yaml.safe_load((ROOT / "docker-compose.gvisor.yml").read_text())["services"]
 SECCOMP = ROOT / "deploy/seccomp/media-worker.json"
 SERVICES = COMPOSE["services"]
 UNSHARE = ["unshare", "--user", "--map-root-user", "--net"]
@@ -64,6 +66,12 @@ def test_compose_services_run_with_least_privilege():
     assert owner == {"db", "migrate", "restore"}
 
 
+def test_gvisor_override_only_tightens_the_worker():
+    assert set(GVISOR) == {"worker"} and set(GVISOR["worker"]) == {"runtime", "tmpfs"}
+    assert GVISOR["worker"]["runtime"] == "runsc"
+    assert all(mount.split(":")[1].startswith("ro,") for mount in GVISOR["worker"]["tmpfs"])
+
+
 def test_seccomp_profile_denies_sockets_by_default():
     profile = json.loads(SECCOMP.read_text())
     assert profile["defaultAction"] == "SCMP_ACT_ERRNO"
@@ -95,6 +103,30 @@ def test_network_check_accepts_an_empty_namespace_and_detects_a_link():
             assert "interface d0" in json.loads(result.stdout)
 
 
+@pytest.mark.parametrize(
+    ("listed", "problems"),
+    [
+        ("    lo:  0 0\n", []),
+        ("    lo:  0 0\n  eth0: 0 0\n", ["interface eth0"]),
+        ("", ["interfaces unknown"]),
+        (None, ["interfaces unknown"]),
+    ],
+)
+def test_network_check_without_sys_directory(tmp_path, monkeypatch, listed, problems):
+    """gVisor offers no /sys/class/net, and the seccomp profile forbids sockets."""
+
+    def forbidden(*_):
+        raise PermissionError
+
+    monkeypatch.setattr(isolation.socket, "if_nameindex", forbidden)
+    monkeypatch.setattr(isolation.socket, "socket", forbidden)
+    monkeypatch.setattr(isolation, "SYS_NET", tmp_path / "missing")
+    monkeypatch.setattr(isolation, "PROC_NET", tmp_path / "dev")
+    if listed is not None:
+        (tmp_path / "dev").write_text("Inter-|\n face |\n" + listed)
+    assert isolation.network_problems() == problems
+
+
 def test_worker_refuses_to_start_without_isolation(tmp_path):
     env = {k: v for k, v in os.environ.items() if k != "WORKER_UNSAFE_DEV_MODE"}
     result = subprocess.run(
@@ -105,6 +137,8 @@ def test_worker_refuses_to_start_without_isolation(tmp_path):
 
 
 # --- Real container (needs Docker and the image coffeeshop-worker) ----------------------------
+
+RUNTIME = os.environ.get("WORKER_RUNTIME", "runc")  # "runsc" repeats the same tests under gVisor
 
 
 @pytest.fixture
@@ -119,13 +153,24 @@ def spool(tmp_path):
 def worker(spool, *command: str, network: str = "none", seccomp: bool = True, detach: bool = False):
     """Starts the worker with the same restrictions as docker-compose.yml."""
     service = SERVICES["worker"]
-    args = ["docker", "run", "--rm", "--network", network, "--read-only", "--cap-drop", "ALL"]
+    args = [
+        "docker",
+        "run",
+        "--rm",
+        "--runtime",
+        RUNTIME,
+        "--network",
+        network,
+        "--read-only",
+        "--cap-drop",
+        "ALL",
+    ]
     args += ["--security-opt", "no-new-privileges:true", "--ipc", service["ipc"]]
     args += ["--memory", service["mem_limit"], "--memory-swap", service["memswap_limit"]]
     args += ["--init", "--pids-limit", str(service["pids_limit"])]
     if seccomp:
         args += ["--security-opt", f"seccomp={SECCOMP}"]
-    for mount in service["tmpfs"]:
+    for mount in service["tmpfs"] + (GVISOR["worker"]["tmpfs"] if RUNTIME == "runsc" else []):
         args += ["--tmpfs", mount]
     args += ["-v", f"{spool[0]}:/data/spool/in:ro", "-v", f"{spool[1]}:/data/spool/out"]
     if detach:
@@ -141,15 +186,16 @@ def attempt(f):
     try: f(); return "open"
     except OSError as e: return type(e).__name__
 print(json.dumps({
-  "interfaces": sorted(p.name for p in pathlib.Path("/sys/class/net").iterdir()
+  "interfaces": sorted(p.name for p in pathlib.Path("/sys/class/net").glob("*")
                        if int((p / "flags").read_text(), 16) & 1),
+  "routes": len(open("/proc/net/route").read().splitlines()) - 1,
   "tcp": attempt(lambda: socket.create_connection(("1.1.1.1", 443), 3)),
   "socket": attempt(lambda: socket.socket()),
   "unix": attempt(lambda: socket.socket(socket.AF_UNIX)),
   "dns": attempt(lambda: socket.getaddrinfo("example.com", 443)),
 }))"""
     facts = json.loads(worker(spool, "python", "-c", code).stdout)
-    assert facts["interfaces"] in ([], ["lo"])
+    assert facts["interfaces"] in ([], ["lo"]) and facts["routes"] == 0
     assert facts["socket"] == facts["unix"] == facts["tcp"] == "PermissionError"
     assert facts["dns"] != "open"
     # Even without the seccomp profile only the empty network remains.

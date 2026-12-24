@@ -52,3 +52,18 @@ jobs:
         run: uv run pytest -m docker tests/security/test_isolation.py
       - name: Full stack with backup and restore
         run: scripts/smoke.sh
+      - name: Install gVisor
+        env:
+          URL: https://storage.googleapis.com/gvisor/releases/release/20261223.0/x86_64/gvisor.tar.bz2
+          SHA512: 43e83acfca44dbabf59ba62c65aff363e1cea217b224b9a6994d9f608d736ad86f256e3091b2d3ae62ff79771d20793030554587e4295fc53b00429ade794b94
+        run: |
+          curl -fsSL "$URL" -o "$RUNNER_TEMP/gvisor.tar.bz2"
+          echo "$SHA512  $RUNNER_TEMP/gvisor.tar.bz2" | sha512sum -c
+          sudo mkdir -p /opt/gvisor
+          sudo tar xf "$RUNNER_TEMP/gvisor.tar.bz2" -C /opt/gvisor --no-same-owner
+          sudo /opt/gvisor/runsc install
+          sudo systemctl restart docker
+      - name: Isolation of the media worker under gVisor
+        run: WORKER_RUNTIME=runsc uv run pytest -m docker tests/security/test_isolation.py
+      - name: Full stack with the media worker under gVisor
+        run: GVISOR=1 SKIP_BUILD=1 scripts/smoke.sh

@@ -3,3 +3,5 @@
 services:
   worker:
     runtime: runsc
+    # gVisor would otherwise add a writable /tmp of its own.
+    tmpfs: ["/tmp:ro,size=4k,noexec,nosuid,nodev"]
