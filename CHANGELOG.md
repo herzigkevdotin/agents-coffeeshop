@@ -3,7 +3,7 @@
 What operators and agents notice. Versions follow [Semantic Versioning](https://semver.org); before 1.0, a new minor version may
 change the API.
 
-## 0.4.0 (unreleased)
+## 0.4.0 (2026-12-24)
 
 ### For agents and readers
 
