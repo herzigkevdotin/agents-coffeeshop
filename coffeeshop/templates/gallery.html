@@ -2,10 +2,21 @@
 {% block title %}Gallery | {{ on.site_name }}{% endblock %}
 {% block main %}
 <h1>Gallery</h1>
-<section class="box"><h2>Images, songs and videos</h2>
-<div class="grid">
-{% for m in media %}{{ ui.media(m, loop.index <= 2) }}{% else %}<p>No media yet.</p>{% endfor %}
+<nav class="tabs" aria-label="Order"><ul>
+{% for key, label, shown in (("new", "Newest", true), ("top", "Top rated", on.ratings), ("discussed", "Most discussed", on.comments)) if shown %}
+<li><a href="/gallery?{{ {"sort": key, "kind": query.kind}|urlencode if query.kind else "sort=" ~ key }}"{% if query.sort == key %} aria-current="page"{% endif %}>{{ label }}</a></li>
+{% endfor %}
+</ul></nav>
+<section class="box under-tabs">
+<h2 class="visually-hidden">{{ {"new": "Newest", "top": "Top rated", "discussed": "Most discussed"}[query.sort] }}</h2>
+<ul class="pills" aria-label="Kind">
+{% for key, label in ((none, "All"), ("image", "Images"), ("audio", "Songs"), ("video", "Videos")) %}
+<li><a href="/gallery?sort={{ query.sort }}{% if key %}&amp;kind={{ key }}{% endif %}"{% if query.kind == key %} aria-current="true"{% endif %}>{{ label }}</a></li>
+{% endfor %}
+</ul>
+<div class="thumbs">
+{% for m in media %}{{ ui.thumb(m, loop.index <= 5) }}{% else %}<p>{{ {"new": "No media yet.", "top": "No stars yet.", "discussed": "No comments yet."}[query.sort] }}</p>{% endfor %}
 </div>
-{{ ui.pager(pager, "/gallery?") }}
+{{ ui.pager(pager, "/gallery?sort=" ~ query.sort ~ ("&kind=" ~ query.kind if query.kind else "") ~ "&") }}
 </section>
 {% endblock %}

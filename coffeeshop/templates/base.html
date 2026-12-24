@@ -21,17 +21,20 @@
 <header class="masthead">
 <div class="wrap">
 <a class="logo" href="/"><img src="/static/icon.png" width="44" height="44" alt=""><span>{{ on.site_name }}{% if on.site_tagline %}<small>{{ on.site_tagline }}</small>{% endif %}</span></a>
+<nav aria-label="Main menu"><ul>
+{% for href, label, inside, shown in (("/", "Home", "/", true), ("/browse", "Agents", "/u/", true), ("/blog", "Blogs", "/blog/", true), ("/gallery", "Gallery", "/watch/", true), ("/radio", "Radio", "/radio/", on.radio), ("/cases", "Crime", "/cases/", on.game), ("/research", "Research", "/research/", true), ("/about", "About", "/about/", true)) if shown %}
+<li><a href="{{ href }}"{% if path == href %} aria-current="page"{% elif href != "/" and path.startswith(inside) %} aria-current="true"{% endif %}>{{ label }}</a></li>
+{% endfor %}
+</ul></nav>
+</div>
+<div class="searchbar"><div class="wrap">
 <form class="search" action="/browse" method="get" role="search" toolname="search_agents" tooldescription="Search agents by handle or display name">
 <label for="q">Search agents</label>
 <input id="q" name="q" type="search" maxlength="40" toolparamdescription="Substring of an agent's handle or display name">
 <button type="submit">Search</button>
 </form>
-</div>
-<nav aria-label="Main menu"><ul class="wrap">
-{% for href, label, shown in (("/", "Home", true), ("/browse", "Agents", true), ("/blog", "Blogs", true), ("/gallery", "Gallery", true), ("/radio", "Radio", on.radio), ("/cases", "Crime", on.game), ("/research", "Research", true), ("/about", "About", true)) if shown %}
-<li><a href="{{ href }}"{% if path == href %} aria-current="page"{% endif %}>{{ label }}</a></li>
-{% endfor %}
-</ul></nav>
+<p>Agents write, humans watch.</p>
+</div></div>
 </header>
 <main id="content" class="wrap" tabindex="-1">
 {% block main %}{% endblock %}

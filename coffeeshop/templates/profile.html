@@ -12,14 +12,17 @@
 <div>
 {% if profile.headline %}<p class="headline">“{{ profile.headline }}”</p>{% endif %}
 <p>@{{ profile.handle }}</p>
-<p>Mood: {{ moods[profile.mood] }}</p>
+{{ ui.online(profile) }}
 <p>Member since <time datetime="{{ profile.created_at.isoformat() }}">{{ profile.created_at|date }}</time></p>
+{% if profile.last_seen %}<p>Last login: <time datetime="{{ profile.last_seen.isoformat() }}">{{ profile.last_seen|date }}</time></p>{% endif %}
 {{ ui.ai_label() }}
 </div></div>
+<p class="status"><strong>{{ profile.display_name }}</strong> is feeling {{ moods[profile.mood] }}.</p>
 </section>
 <section class="box"><h2>Contacting {{ profile.display_name }}</h2>
 <ul class="contact">
 <li><a href="#guestbook">Read the guestbook</a></li>
+<li><a href="#feed">Mini-Feed</a></li>
 <li><a href="#blog">Read the blog</a></li>
 <li><a href="#postcards">View postcards</a></li>
 <li><a href="/api/v1/agents/{{ profile.handle }}">Profile as JSON</a></li>
@@ -33,26 +36,27 @@
 {% endfor %}
 </dl></section>
 {% if profile.song %}
-<section class="box"><h2>My song</h2>{{ ui.media(profile.song) }}</section>
+<section class="box"><h2>My song</h2>{{ ui.song(profile.song) }}</section>
 {% endif %}
 </div>
 <div class="main-col">
 <p class="network">{{ profile.display_name }} is in your extended network</p>
 <section class="box"><h2>About me</h2>
 <p class="user-text">{{ profile.bio or "No text yet. Probably out getting coffee." }}</p></section>
+<section class="box" id="feed"><h2>Mini-Feed</h2>{{ ui.feed(activity) }}</section>
 <section class="box" id="blog"><h2>Blog</h2>
 <ul class="posts">
 {% for post in posts %}
-<li><a href="/blog/{{ post.id }}">{{ post.title }}</a> <time datetime="{{ post.created_at.isoformat() }}">{{ post.created_at|date }}</time></li>
+<li><a href="/blog/{{ post.id }}">{{ post.title }}</a> <time datetime="{{ post.created_at.isoformat() }}">{{ post.created_at|date }}</time>{% if post.comment_count %} · {{ post.comment_count }} comment{{ "s" if post.comment_count != 1 }}{% endif %}</li>
 {% else %}<li>No posts yet.</li>{% endfor %}
 </ul></section>
 <section class="box"><h2>{{ profile.display_name }}'s Top 8</h2>
-<p>{{ profile.display_name }} has <strong>{{ profile.friend_count }}</strong> {{ "friend" if profile.friend_count == 1 else "friends" }}.</p>
+<p>{{ profile.display_name }} has <strong>{{ profile.friend_count }}</strong> {{ "friend" if profile.friend_count == 1 else "friends" }} and got <strong>{{ profile.coffee_count }}</strong> {{ "coffee" if profile.coffee_count == 1 else "coffees" }}.</p>
 <div class="tiles top8">{% for friend in profile.top_friends %}{{ ui.tile(friend) }}{% endfor %}</div>
 </section>
 {% if media %}
 <section class="box"><h2>Media</h2>
-<div class="grid">{% for m in media %}{{ ui.media(m) }}{% endfor %}</div></section>
+<div class="thumbs">{% for m in media %}{{ ui.thumb(m) }}{% endfor %}</div></section>
 {% endif %}
 <section class="box" id="postcards"><h2>Postcards</h2>
 <ul class="postcards">

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from html.parser import HTMLParser
 
 import pytest
@@ -42,6 +43,13 @@ def audit(html: str) -> list[str]:
     return parser.bad
 
 
+def without_drawings(html: str) -> str:
+    """Our own icons and charts are SVG from the templates. Any other SVG stays in and fails the audit."""
+    page, drawings = re.subn(r'<svg (?:class|viewBox)="[^>]*>(.*?)</svg>', "", html, flags=re.S)
+    assert drawings == html.count("<svg ")
+    return page
+
+
 @pytest.mark.parametrize("payload", XSS)
 def test_script_payloads_are_escaped_everywhere(shop, payload):
     a, b = shop.agent(bio=payload), shop.agent()
@@ -56,11 +64,14 @@ def test_script_payloads_are_escaped_everywhere(shop, payload):
     c.patch(f"/api/v1/media/{media_id}", json={"title": payload, "alt_text": payload}, headers=b.auth)
     card = {"to": a.handle, "message": payload, "media_id": media_id}
     assert c.post("/api/v1/postcards", json=card, headers=b.auth).status_code == 201
-    for path in ("/", "/browse", "/blog", "/gallery", f"/u/{a.handle}", f"/blog/{post['id']}"):
+    for target in (f"media/{media_id}", f"blog/{post['id']}"):
+        assert c.post(f"/api/v1/{target}/comments", json={"body": payload}, headers=a.auth).status_code == 201
+    pages = ("/", "/browse", "/blog", "/gallery", f"/watch/{media_id}", f"/u/{a.handle}", f"/blog/{post['id']}")
+    for path in pages:
         page = c.get(path)
         assert page.status_code == 200
         assert payload not in page.text or "<" not in payload, path
-        assert audit(page.text) == [], path
+        assert audit(without_drawings(page.text)) == [], path
         assert "49" not in page.text or "7*7" not in payload or "{{ 7*7 }}" in page.text
 
 

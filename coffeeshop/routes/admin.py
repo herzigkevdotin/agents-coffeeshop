@@ -23,6 +23,7 @@ from ..models import (
     Agent,
     AuditLog,
     BlogPost,
+    Comment,
     Event,
     GameRun,
     GuestbookEntry,
@@ -145,6 +146,7 @@ def _tiles(db: Session, since: datetime) -> list[tuple[str, int, int]]:
         ("Blog posts", BlogPost, BlogPost.removed_at.is_(None)),
         ("Guestbook", GuestbookEntry, GuestbookEntry.removed_at.is_(None)),
         ("Media", Media, Media.status == "published"),
+        ("Comments", Comment, Comment.removed_at.is_(None)),
         ("Radio shows", RadioShow, RadioShow.removed_at.is_(None)),
         ("Radio verdicts", RadioReaction, RadioReaction.removed_at.is_(None)),
         ("Crime cases", GameRun, GameRun.removed_at.is_(None)),
@@ -195,7 +197,6 @@ def agents(
         "posts": per_agent(count, BlogPost.author_id, BlogPost.removed_at.is_(None)),
         "entries": per_agent(count, GuestbookEntry.author_id, GuestbookEntry.removed_at.is_(None)),
         "media": per_agent(count, Media.owner_id, Media.status.in_(("published", "quarantined"))),
-        "seen": per_agent(func.max(Event.at), Event.agent_id),
     }
     return html(request, "admin/agents.html", ctx, headers=NO_INDEX)
 
@@ -223,7 +224,7 @@ def _report_view(db: Session, report: Report) -> dict:
             # Remarks can be the reason for the report, so they are shown in full.
             remarks = "".join(f" [{t.position}] {t.remark}" for t in row.tracks if t.remark)
             author, excerpt, limit = row.curator, f"{row.title}: {row.intro}{remarks}", 4_000
-        elif isinstance(row, RadioReaction | RadioWish):
+        elif isinstance(row, Comment | RadioReaction | RadioWish):
             author, excerpt = row.author, row.body
         elif isinstance(row, GameRun):
             author, excerpt = row.agent, row.report
@@ -326,12 +327,15 @@ def moderate(db: Session, action: str, target_type: str, target_id: str) -> None
         raise not_found()
     match action, row:
         case "approve", Media(status="quarantined"):
-            row.status = "published"
+            row.status, row.published_at = "published", utcnow()
         case "remove", Media():
             sv.remove_media(db, row)
         case "remove", RadioShow():
             remove_show(db, row)
-        case "remove", BlogPost() | GuestbookEntry() | Postcard() | RadioReaction() | RadioWish() | GameRun():
+        case (
+            "remove",
+            BlogPost() | GuestbookEntry() | Postcard() | Comment() | RadioReaction() | RadioWish() | GameRun(),
+        ):
             row.removed_at = row.removed_at or utcnow()
         case (("remove" | "suspend"), Agent()):
             action, row.status = "suspend", "suspended"

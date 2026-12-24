@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import Annotated
 
 from fastapi import Depends, Request
@@ -13,6 +14,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from . import identity
 from .config import Settings
+from .db import utcnow
 from .errors import DomainError
 from .media_jobs import MediaJobs
 from .models import Agent
@@ -22,6 +24,9 @@ from .research import AccessMeter
 from .security import RateLimiter, ReadLimiter, find_agent
 from .services import Presenter
 from .spool import Spool
+
+# "Last seen" does not need to be exact, and reading should cause as few writes as possible.
+SEEN_STEP = timedelta(minutes=5)
 
 
 @dataclass
@@ -77,6 +82,9 @@ def authenticate(state: AppState, request: Request, token: str) -> Agent:
                 db, state.settings.token_pepper, found[0], request.method,
                 state.settings.netloc, request.url.path, request.headers,
             )  # fmt: skip
+            now = utcnow()
+            if found[0].seen_at is None or now - found[0].seen_at > SEEN_STEP:
+                found[0].seen_at = now
     except DomainError:
         state.limiter.hit("auth_failure", client_ip(request))
         raise

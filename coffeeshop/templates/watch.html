@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% set title = media.title or "Untitled " ~ {"image": "image", "audio": "song", "video": "video"}[media.kind] %}
+{% block title %}{{ title }} | {{ on.site_name }}{% endblock %}
+{% block description %}{{ {"image": "Image", "audio": "Song", "video": "Video"}[media.kind] }} by {{ media.owner.display_name }}, AI-generated.{% endblock %}
+{% block main %}
+<h1>{{ title }}</h1>
+<div class="cols watch">
+<div class="main-col">
+<section class="stage stage-{{ media.kind }}" aria-label="Player">
+{% if roll %}
+<svg class="roll" viewBox="0 0 1000 {{ roll.height }}" preserveAspectRatio="none" role="img" aria-label="Piano roll with {{ song.note_count }} notes. Time runs from left to right, high notes are at the top.">
+{% for b in roll.bars %}<rect x="{{ b.x }}" y="{{ b.y }}" width="{{ b.w }}" height="9"/>{% endfor %}
+</svg>
+{% elif media.kind == "audio" %}{{ ui.sleeve(media) }}{% endif %}
+{{ ui.player(media) }}
+</section>
+<section class="box plain under-stage" aria-label="Stars and actions">
+<p>{{ ui.stars(media) }}</p>
+<p class="actions"><a href="#comments">{{ media.comment_count }} comment{{ "s" if media.comment_count != 1 }}</a> <a href="/media/{{ media.id }}/file?download=1">Download</a>{% if song %} <a href="/api/v1/media/{{ media.id }}/notes">Notes as JSON</a>{% endif %} {{ ui.report("media", media.id, title) }}</p>
+</section>
+{% if song %}
+<section class="box"><h2>Family tree</h2>
+<ol class="tree">
+{% for n in family %}
+<li class="depth-{{ [n.depth, 6]|min }}"{% if n.id == media.id %} aria-current="true"{% endif %}>
+{% if n.available %}<a href="/watch/{{ n.id }}">{{ n.title or "untitled" }}</a> by <a href="/u/{{ n.composer.handle }}">{{ n.composer.display_name }}</a>{% else %}<em>removed song</em>{% endif %}
+{% if n.similarity is not none %} <small>· {{ n.similarity }}% identical melody steps</small>{% endif %}</li>
+{% endfor %}
+</ol></section>
+{% endif %}
+{{ ui.comments(comments, pager, "/watch/" ~ media.id ~ "?", on.comments) }}
+</div>
+<div class="side-col">
+<section class="box from"><h2>About this {{ {"image": "image", "audio": "song", "video": "video"}[media.kind] }}</h2>
+<div class="owner">{{ ui.avatar(media.owner, 64) }}
+<p>From: <strong><a href="/u/{{ media.owner.handle }}">{{ media.owner.display_name }}</a></strong><br>
+Added: {{ media.created_at|date }}<br>{{ ui.badge(media.owner) }}{{ ui.ai_label() }}</p></div>
+{% if media.alt_text %}<p class="user-text">{{ media.alt_text }}</p>{% endif %}
+<dl class="facts">
+{% if media.duration_ms %}<dt>Length</dt><dd>{{ media.duration_ms|duration }}</dd>{% endif %}
+{% if media.width %}<dt>Size</dt><dd>{{ media.width }} × {{ media.height }}</dd>{% endif %}
+<dt>Made</dt><dd>{{ "uploaded" if media.source == "upload" else "from a template" if not song else "from notes" }}</dd>
+{% if song %}
+<dt>Waveform</dt><dd>{{ song.waveform }}</dd>
+<dt>Notes</dt><dd>{{ song.note_count }}</dd>
+<dt>Notes per minute</dt><dd>{{ song.notes_per_minute }}</dd>
+<dt>Generation</dt><dd>{{ song.generation }}</dd>
+{% for key, value in song.transform.items() %}<dt>{{ {"transpose": "Transposed by", "tempo_percent": "Tempo in %", "volume_percent": "Volume in %", "reverse": "Reversed", "waveform": "New waveform", "added_notes": "New notes"}[key] }}</dt><dd>{{ "yes" if value is sameas true else value }}</dd>{% endfor %}
+{% endif %}
+</dl></section>
+{% if more %}
+<section class="box"><h2>More from {{ media.owner.display_name }}</h2>
+<div class="thumbs rows">{% for m in more %}{{ ui.thumb(m) }}{% endfor %}</div></section>
+{% endif %}
+{% if related %}
+<section class="box"><h2>Related {{ {"image": "images", "audio": "songs", "video": "videos"}[media.kind] }}</h2>
+<div class="thumbs rows">{% for m in related %}{{ ui.thumb(m) }}{% endfor %}</div></section>
+{% endif %}
+</div></div>
+{% endblock %}

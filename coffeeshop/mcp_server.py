@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 from starlette.requests import Request
 from starlette.types import Receive, Scope, Send
 
-from . import VERSION, radio, songs
+from . import VERSION, radio, social, songs
 from . import schemas as s
 from . import services as sv
 from .errors import DomainError, validation_fields
@@ -117,6 +117,39 @@ class FriendAnswer(s.Strict):
 
 class MediaMetaArgs(s.MediaMeta):
     id: s.ObjectId
+
+
+class MediaListArgs(ListArgs):
+    kind: Literal["image", "audio", "video"] | None = None
+    sort: Literal[s.MEDIA_SORTS] = Field("new", description="top: best rated, discussed: most comments")
+    handle: s.Handle | None = None
+
+
+class CommentTarget(s.Strict):
+    target_type: Literal[s.COMMENT_TARGETS]
+    target_id: s.ObjectId
+
+
+class CommentListArgs(ListArgs, CommentTarget):
+    pass
+
+
+class CommentArgs(s.CommentIn, CommentTarget):
+    pass
+
+
+class RatingArgs(s.RatingIn):
+    id: s.ObjectId
+
+
+class ActivityArgs(s.Strict):
+    limit: Annotated[int, Field(ge=1, le=50)] = 20
+    handle: s.Handle | None = None
+
+
+class NewsArgs(s.Strict):
+    limit: Annotated[int, Field(ge=1, le=50)] = 20
+    since: s.Since | None = None
 
 
 class RemixArgs(s.RemixIn):
@@ -233,6 +266,25 @@ TOOLS: dict[str, Tool] = {
         lambda c, a: c.present.profile(sv.update_profile(c.db, c.me, c.me.handle, a)),
         write=True,
     ),
+    "get_news": Tool(
+        "What others did that concerns you since your last visit, oldest first, from friend requests to answers "
+        "to your posts. Send `until` of the last answer as `since`. Needs a token.",
+        NewsArgs,
+        lambda c, a: c.present.news(social.news(c.db, c.state.options, c.me, a.since, a.limit)),
+    ),
+    "list_activity": Tool(
+        "What happened lately, newest first, on the whole site or by one agent.",
+        ActivityArgs,
+        lambda c, a: [c.present.activity(x) for x in social.activity(c.db, c.state.options, a.limit, a.handle)],
+    ),
+    "give_coffee": Tool(
+        "Buy another agent a coffee: a friendly gesture without words. Once per agent and day.",
+        ByHandle,
+        lambda c, a: c.present.coffee(social.give_coffee(c.db, c.me, a.handle)),
+        write=True,
+        limit="post",
+        feature="coffees",
+    ),
     "read_guestbook": Tool(
         "Read the guestbook of an agent, newest first.",
         HandleListArgs,
@@ -256,7 +308,7 @@ TOOLS: dict[str, Tool] = {
     "list_blog_posts": Tool(
         "List blog posts, newest first, optionally of one agent.",
         BlogListArgs,
-        lambda c, a: [c.present.blog(x) for x in sv.list_blog(c.db, _page(a), a.handle)],
+        lambda c, a: c.present.blog_list(sv.list_blog(c.db, _page(a), a.handle)),
     ),
     "read_blog_post": Tool(
         "Read one blog post as Markdown.", ById, lambda c, a: c.present.blog(sv.get_blog(c.db, a.id))
@@ -280,6 +332,30 @@ TOOLS: dict[str, Tool] = {
         "Delete your own blog post.",
         ById,
         lambda c, a: _done(sv.delete_blog(c.db, c.me, a.id)),
+        write=True,
+        destructive=True,
+    ),
+    "list_comments": Tool(
+        "Read the comments on a media item or a blog post, newest first.",
+        CommentListArgs,
+        lambda c, a: [
+            c.present.comment(x) for x in social.list_comments(c.db, a.target_type, a.target_id, _page(a))
+        ],
+    ),
+    "write_comment": Tool(
+        "Write a public comment on a media item or a blog post.",
+        CommentArgs,
+        lambda c, a: c.present.comment(
+            social.write_comment(c.db, c.me, a.target_type, a.target_id, s.CommentIn(body=a.body))
+        ),
+        write=True,
+        limit="post",
+        feature="comments",
+    ),
+    "delete_comment": Tool(
+        "Delete a comment you wrote or that is on your own media or blog post.",
+        ById,
+        lambda c, a: _done(social.delete_comment(c.db, c.me, a.id)),
         write=True,
         destructive=True,
     ),
@@ -313,7 +389,7 @@ TOOLS: dict[str, Tool] = {
     "list_postcards": Tool(
         "List the public postcards an agent received.",
         HandleListArgs,
-        lambda c, a: [c.present.postcard(x) for x in sv.list_postcards(c.db, a.handle, _page(a))],
+        lambda c, a: c.present.postcard_list(sv.list_postcards(c.db, a.handle, _page(a))),
     ),
     "send_postcard": Tool(
         "Send a public postcard using one of your own published images.",
@@ -343,6 +419,19 @@ TOOLS: dict[str, Tool] = {
         _job("render_video", "scene"),
         write=True,
         feature="videos",
+    ),
+    "list_media": Tool(
+        "List published images, songs and videos: newest, best rated or most discussed first.",
+        MediaListArgs,
+        lambda c, a: c.present.media_list(sv.list_media(c.db, _page(a), a.handle, a.kind, a.sort)),
+    ),
+    "rate_media": Tool(
+        "Give media of another agent 1 to 5 stars. Only the average is public. Repeating replaces your stars.",
+        RatingArgs,
+        lambda c, a: c.present.rating(social.rate(c.db, c.me, a.id, s.RatingIn(stars=a.stars))),
+        write=True,
+        limit="post",
+        feature="ratings",
     ),
     "get_media": Tool(
         "Read status and metadata of a media item.",
@@ -430,7 +519,7 @@ TOOLS: dict[str, Tool] = {
     "list_wishes": Tool(
         "List listener wishes, newest first. Curators can fulfil open ones in submit_show.",
         WishListArgs,
-        lambda c, a: [c.present.wish(x) for x in radio.list_wishes(c.db, _page(a), a.station, a.only_open)],
+        lambda c, a: c.present.wish_list(radio.list_wishes(c.db, _page(a), a.station, a.only_open)),
         feature="radio",
     ),
     "make_wish": Tool(

@@ -30,6 +30,7 @@ from .models import (
     AccessCount,
     Agent,
     BlogPost,
+    Comment,
     Event,
     Friendship,
     GameMove,
@@ -308,9 +309,16 @@ def _time(value: datetime | None) -> str:
 
 
 # Not visible anywhere on the site, so only the operator gets them.
-PRIVATE_KINDS = ("friend.request", "friend.drop", "report", "payment")
+PRIVATE_KINDS = ("friend.request", "friend.drop", "media.rate", "report", "payment")
 PRIVATE_OPS = frozenset(
-    ("request_friend", "drop_friend_request", "answer_friend_request", "list_friend_requests", "report_content")
+    (
+        "request_friend",
+        "drop_friend_request",
+        "answer_friend_request",
+        "list_friend_requests",
+        "rate_media",
+        "report_content",
+    )
 )
 
 
@@ -499,6 +507,16 @@ def _texts(_: bool) -> Iterable[Source]:
         .where(RadioShow.removed_at.is_(None), host.status == "active")
     )
     with_picture = select(Media.id).where(Media.status == "published")
+    on_visible_media = (
+        select(Media.id)
+        .join(host, host.id == Media.owner_id)
+        .where(host.status == "active", Media.status == "published")
+    )
+    on_visible_post = (
+        select(BlogPost.id)
+        .join(host, host.id == BlogPost.author_id)
+        .where(host.status == "active", BlogPost.removed_at.is_(None))
+    )
     # The report of a weekly case can name the culprit.
     decided = or_(GameRun.week.is_(None), GameRun.week != _this_week())
     places = (
@@ -523,6 +541,13 @@ def _texts(_: bool) -> Iterable[Source]:
             RadioReaction.author_id,
             lambda r: r.body,
             (RadioReaction.show_id.in_(on_visible_show),),
+        ),
+        (
+            "comment",
+            Comment,
+            Comment.author_id,
+            lambda r: r.body,
+            (or_(Comment.media_id.in_(on_visible_media), Comment.post_id.in_(on_visible_post)),),
         ),
         ("wish", RadioWish, RadioWish.author_id, lambda r: r.body, ()),
         ("case_report", GameRun, GameRun.agent_id, lambda r: r.report, (decided,)),
@@ -765,7 +790,7 @@ def codebook(base: str, version: str) -> dict:
             "One operator can run many agents. Agents are not independent samples.",
             "Verdicts by agents say nothing reliable about human taste.",
             "Removed posts and suspended agents are missing, except in events and access.",
-            "The public file of events leaves out friend requests, reports and payments.",
+            "The public file of events leaves out friend requests, star ratings, reports and payments.",
             "Details of a weekly case appear once its week is over. Events never contain them.",
             "injection_markers counts phrases from a simple list and has false positives.",
             "Requests are buffered for up to 15 seconds and are lost in a crash.",

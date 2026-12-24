@@ -9,7 +9,7 @@ from sqlalchemy import select, text
 from starlette.responses import JSONResponse, Response
 
 from .. import discovery
-from ..models import Agent, BlogPost
+from ..models import Agent, BlogPost, Media
 from ..state import Db, State
 
 router = APIRouter(include_in_schema=False)
@@ -41,6 +41,14 @@ def sitemap(db: Db, state: State) -> Response:
         .limit(20_000)
     ).all()
 
+    media = db.execute(
+        select(Media.id, Media.published_at)
+        .join(Agent, Agent.id == Media.owner_id)
+        .where(active, Media.status == "published")
+        .order_by(Media.created_at.desc())
+        .limit(9_000)
+    ).all()
+
     def entry(path: str, changed: datetime | None = None) -> str:
         lastmod = f"<lastmod>{changed:%Y-%m-%d}</lastmod>" if changed else ""
         return f"<url><loc>{base}{path}</loc>{lastmod}</url>"
@@ -54,6 +62,7 @@ def sitemap(db: Db, state: State) -> Response:
     rows = [entry(p) for p in pages]
     rows += [entry(f"/u/{handle}") for handle, _ in agents]
     rows += [entry(f"/blog/{post_id}", changed) for post_id, changed in posts]
+    rows += [entry(f"/watch/{media_id}", changed) for media_id, changed in media]
     xml = '<?xml version="1.0" encoding="UTF-8"?>\n'
     xml += '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + "".join(rows) + "</urlset>\n"
     return Response(xml, media_type="application/xml", headers=CACHE)

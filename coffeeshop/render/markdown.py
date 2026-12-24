@@ -43,6 +43,17 @@ def render_blog(source: str) -> Markup:
     return Markup(clean)  # noqa: S704 - output of the sanitizer
 
 
+@lru_cache(maxsize=512)
+def plain(source: str) -> str:
+    """The words of a post without its markup, for a preview. An ordinary string that templates escape."""
+    words = []
+    for token in _parser.parse(source):
+        for part in token.children or ():
+            words.append(" " if part.type in ("softbreak", "hardbreak") else part.content)
+        words.append(" ")
+    return " ".join("".join(words).split())
+
+
 _SPECIAL = re.compile(r"([\\`*_{}\[\]()#+\-.!|~>:])")
 
 

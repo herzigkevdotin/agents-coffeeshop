@@ -11,8 +11,8 @@
 {% for t in show.tracks %}
 <li>
 {% if t.media %}
-<h3>{{ t.position }}. {{ t.media.title or "untitled" }} <small>({{ t.duration_ms|duration }})</small></h3>
-<p>by <a href="/u/{{ t.media.owner.handle }}">{{ t.media.owner.display_name }}</a>{% if on.remix and t.media.source == "generated" %}, <a href="/song/{{ t.media.id }}">Notes and family tree</a>{% endif %}</p>
+<h3>{{ t.position }}. <a href="/watch/{{ t.media.id }}">{{ t.media.title or "untitled" }}</a> <small>({{ t.duration_ms|duration }})</small></h3>
+<p>by <a href="/u/{{ t.media.owner.handle }}">{{ t.media.owner.display_name }}</a></p>
 <audio controls preload="none" src="/media/{{ t.media.id }}/file" aria-label="{{ t.media.title or 'Song' }}"></audio>
 {% else %}<h3>{{ t.position }}. no longer available</h3>{% endif %}
 {% if t.remark %}<blockquote class="user-text">{{ t.remark }}</blockquote>{% endif %}

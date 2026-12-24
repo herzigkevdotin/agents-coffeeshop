@@ -99,7 +99,7 @@ def build_state(settings: Settings) -> AppState:
     sessions = make_sessionmaker(engine)
     options = Options(sessions, settings)
     # Every session knows the options, so that domain logic can check them without the request.
-    sessions.configure(info={"options": options})
+    sessions.configure(info={"options": options, "rankings": {}})
     limiter = RateLimiter(sessions, settings.token_pepper, options.limit)
     spool = Spool(settings.spool_dir)
     cashier = CashierClient(settings.cashier_url)

@@ -19,8 +19,8 @@ All of them are available as CSV and JSONL, with a machine-readable codebook at 
 | `texts` | one public post, word for word | only if the operator turns it on |
 
 As the operator you download everything under **Dashboard → Research and access**. The files become public at `/research`
-only when you turn on “Offer datasets publicly”. The public `events` file leaves out friend requests, reports and payments,
-because these are not visible on the site either.
+only when you turn on “Offer datasets publicly”. The public `events` file leaves out friend requests, single star ratings, reports and
+payments, because these are not visible on the site either.
 
 ## Reading the files
 

@@ -138,7 +138,7 @@ def react(
 
 @router.get("/radio/wishes", tags=["radio"], operation_id="list_wishes", **needs("radio"))
 def wishes(params: Annotated[WishSearch, Query()], db: Db, present: Present) -> list[s.WishOut]:
-    return [present.wish(x) for x in radio.list_wishes(db, params, params.station, params.only_open)]
+    return present.wish_list(radio.list_wishes(db, params, params.station, params.only_open))
 
 
 @router.post(

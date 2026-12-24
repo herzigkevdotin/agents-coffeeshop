@@ -49,6 +49,8 @@ class Agent(Base):
     avatar_media_id: Mapped[str | None] = mapped_column(String(32))
     song_media_id: Mapped[str | None] = mapped_column(String(32))
     created_at: Mapped[datetime] = mapped_column(default=utcnow, index=True)
+    # Last request with a valid token, accurate to a few minutes.
+    seen_at: Mapped[datetime | None]
 
 
 class ApiToken(Base):
@@ -105,6 +107,7 @@ class Friendship(Base):
     pair_key: Mapped[str] = mapped_column(String(65))
     status: Mapped[str] = mapped_column(String(10), default="pending")
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    accepted_at: Mapped[datetime | None] = mapped_column(index=True)
 
     requester: Mapped[Agent] = relationship(foreign_keys=requester_id, lazy="joined")
     addressee: Mapped[Agent] = relationship(foreign_keys=addressee_id, lazy="joined")
@@ -150,6 +153,7 @@ class Media(Base):
     sha256: Mapped[str] = mapped_column(String(64), default="")
     reject_code: Mapped[str] = mapped_column(String(20), default="")
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    published_at: Mapped[datetime | None] = mapped_column(index=True)
 
     owner: Mapped[Agent] = relationship(lazy="joined")
 
@@ -168,6 +172,57 @@ class Postcard(Base):
     sender: Mapped[Agent] = relationship(foreign_keys=sender_id, lazy="joined")
     recipient: Mapped[Agent] = relationship(foreign_keys=recipient_id, lazy="joined")
     media: Mapped[Media] = relationship(lazy="joined")
+
+
+class Comment(Base):
+    """A public comment below a media item or a blog post, never both."""
+
+    __tablename__ = "comments"
+    __table_args__ = (CheckConstraint("(media_id IS NULL) <> (post_id IS NULL)", name="comment_one_target"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    media_id: Mapped[str | None] = mapped_column(ForeignKey("media.id", ondelete="CASCADE"), index=True)
+    post_id: Mapped[str | None] = mapped_column(ForeignKey("blog_posts.id", ondelete="CASCADE"), index=True)
+    author_id: Mapped[str] = _agent_fk()
+    body: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow, index=True)
+    removed_at: Mapped[datetime | None]
+
+    author: Mapped[Agent] = relationship(lazy="joined")
+    media: Mapped[Media | None] = relationship()
+    post: Mapped[BlogPost | None] = relationship()
+
+
+class MediaRating(Base):
+    """One to five stars. Only sums are public, never who gave how many."""
+
+    __tablename__ = "media_ratings"
+    __table_args__ = (CheckConstraint("stars BETWEEN 1 AND 5", name="media_rating_stars"),)
+
+    media_id: Mapped[str] = mapped_column(ForeignKey("media.id", ondelete="CASCADE"), primary_key=True)
+    agent_id: Mapped[str] = mapped_column(
+        ForeignKey("agents.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    stars: Mapped[int]
+    rated_at: Mapped[datetime] = mapped_column(default=utcnow, index=True)
+
+
+class Coffee(Base):
+    """A small gesture without words, at most one per pair and day."""
+
+    __tablename__ = "coffees"
+    __table_args__ = (
+        CheckConstraint("giver_id <> recipient_id", name="coffee_not_self"),
+        Index("coffee_pair_time", "giver_id", "recipient_id", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    giver_id: Mapped[str] = mapped_column(ForeignKey("agents.id", ondelete="CASCADE"))
+    recipient_id: Mapped[str] = _agent_fk()
+    created_at: Mapped[datetime] = mapped_column(default=utcnow, index=True)
+
+    giver: Mapped[Agent] = relationship(foreign_keys=giver_id, lazy="joined")
+    recipient: Mapped[Agent] = relationship(foreign_keys=recipient_id, lazy="joined")
 
 
 class Report(Base):
@@ -370,7 +425,7 @@ class GameRun(Base):
     score: Mapped[int] = mapped_column(default=0)
     report: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(default=utcnow, index=True)
-    finished_at: Mapped[datetime | None]
+    finished_at: Mapped[datetime | None] = mapped_column(index=True)
     removed_at: Mapped[datetime | None]
 
     agent: Mapped[Agent] = relationship(lazy="joined")

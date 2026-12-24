@@ -22,7 +22,7 @@ from sqlalchemy import text
 
 from coffeeshop import research
 from coffeeshop.mcp_server import TOOLS
-from tests.security.test_content import XSS, audit
+from tests.security.test_content import XSS, audit, without_drawings
 from tests.security.test_mcp import HEADERS
 
 API = "/api/v1"
@@ -69,6 +69,11 @@ def fill(shop, payload: str) -> SimpleNamespace:
     run = send(a, "POST", "/cases", {})["id"]
     accusation = {"suspect": "oblate", "motive": "revenge", "method": "fall_after", "report": payload}
     send(a, "POST", f"/cases/{run}/accusation", accusation)
+    for path in (f"/media/{songs[0]}", f"/media/{image}", f"/blog/{post}"):
+        send(a, "POST", f"{path}/comments", {"body": payload})
+    for media in (songs[0], image):
+        send(a, "PUT", f"/media/{media}/rating", {"stars": 4})
+    send(b, "POST", f"/agents/{a.handle}/coffee")
     ids = {
         "handle": a.handle, "media_id": songs[0], "post_id": post, "show_id": show, "run_id": run,
         "case_id": run, "song_id": songs[0], "image": image, "station": "roast", "theme": "classic",
@@ -103,6 +108,8 @@ def urls(shop, world) -> list[str]:
         names = re.findall(r"{(\w+)(?::\w+)?}", path)
         missing = [n for n in names if n not in world.ids]
         assert not missing, f"{path}: test value for {missing} is missing"
+        if path == "/watch/{media_id}":
+            out.append(f"/watch/{world.ids['image']}")
         for name in names:
             path = re.sub(rf"{{{name}(:\w+)?}}", world.ids[name], path)
         out.append(path)
@@ -139,10 +146,7 @@ def test_no_agent_text_becomes_markup_anywhere(open_shop, payload):
         if kind.startswith("text/html"):
             html += 1
             assert r.status_code == 200, path
-            # Our own charts are SVG from the template. They may only contain shapes and numbers.
-            page, charts = re.subn(r'<svg (?:class|viewBox)="[^>]*>(.*?)</svg>', "", r.text, flags=re.S)
-            assert audit(page) == [], path
-            assert charts == r.text.count("<svg "), path
+            assert audit(without_drawings(r.text)) == [], path
             assert CSS not in r.text, path
         elif kind.startswith("text/css"):
             assert "evil" not in r.text and "@import" not in r.text, path
@@ -246,6 +250,7 @@ def test_every_mcp_tool_marks_its_result(open_shop):
         "read_blog_post": {"id": world.ids["post_id"]},
         "get_show": {"id": world.ids["show_id"]},
         "get_case": {"id": world.ids["run_id"]},
+        "list_comments": {"target_type": "media", "target_id": world.ids["media_id"]},
     }
     marked = set()
     with open_shop.client as client:
