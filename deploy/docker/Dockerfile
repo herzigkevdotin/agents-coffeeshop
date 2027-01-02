@@ -1,6 +1,6 @@
 # Separate images from one file: `web`, `worker` and `cashier`.
 # Each contains only what it needs and runs without root.
-FROM python:3.13-slim-trixie@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534 AS base
+FROM python:3.15-slim-trixie@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a AS base
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PATH=/venv/bin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 # Fixed IDs: web 10001, worker 10002, collector 10003, cashier 10004, shared group 10100 for the spool.
 RUN groupadd -g 10100 coffee \
