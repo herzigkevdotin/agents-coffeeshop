@@ -13,7 +13,7 @@ dependencies = []
 web = [
   "alembic==1.20.1",
   "cryptography==51.0.1",
-  "fastapi==0.168.4",
+  "fastapi==0.170.1",
   "jinja2==3.1.6",
   "markdown-it-py==4.4.0",
   "mcp==2.4.1",
@@ -26,15 +26,15 @@ web = [
 ]
 # The cashier has neither a database driver nor templates, only HTTP and signatures.
 cashier = ["cryptography==51.0.1", "starlette==1.11.2", "uvicorn==0.58.0"]
-worker = ["numpy==2.5.5", "pillow==13.0.0"]
+worker = ["numpy==2.6.0", "pillow==13.0.0"]
 dev = [
   { include-group = "web" },
   { include-group = "worker" },
   "httpx==0.29.0",
   "pip-audit==2.10.1",
   "pytest==9.2.0",
-  "pytest-xdist==3.8.0",
-  "pyyaml==6.0.3",
+  "pytest-xdist==3.9.0",
+  "pyyaml==6.0.5",
   "ruff==0.17.8",
 ]
 
